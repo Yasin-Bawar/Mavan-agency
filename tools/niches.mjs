@@ -81,6 +81,8 @@ export const NICHES = [
     ],
     ctaWords: ['ordered.', 'full.', 'busy.', 'booked.'],
     formType: 'Restaurant / café',
+    formFeatures: ['Online ordering', 'QR table ordering', 'Table reservations', 'Loyalty points', 'Gift cards', 'Catering orders', 'Ordering app'],
+    formPlaceholder: "We're a 40-seat café and want customers to order pickup online…",
   },
 
   /* ------------------------------------------------------------------ BARBERSHOPS */
@@ -161,6 +163,8 @@ export const NICHES = [
     ],
     ctaWords: ['booked.', 'busy.', 'fresh.', 'full.'],
     formType: 'Barbershop',
+    formFeatures: ['Online booking', 'Deposits & prepay', 'Rebooking reminders', 'Walk-in queue', 'Barber profiles', 'Memberships', 'Booking app'],
+    formPlaceholder: "We're a 4-chair barbershop and want customers to book and pay online…",
   },
 
   /* ------------------------------------------------------------------ SALONS & SPAS */
@@ -241,6 +245,8 @@ export const NICHES = [
     ],
     ctaWords: ['booked.', 'glowing.', 'busy.', 'full.'],
     formType: 'Salon / spa',
+    formFeatures: ['Online booking', 'Deposits & cancellation fees', 'Gift cards & packages', 'Client notes & history', 'Rebooking reminders', 'Portfolio gallery', 'Product shop', 'Booking app'],
+    formPlaceholder: "We're a hair and nail salon with 5 stylists and want online booking with deposits…",
   },
 
   /* ------------------------------------------------------------------ DENTAL & CLINICS */
@@ -321,6 +327,8 @@ export const NICHES = [
     ],
     ctaWords: ['booked.', 'trusted.', 'found.', 'full.'],
     formType: 'Clinic / dentist',
+    formFeatures: ['Online appointments', 'Digital intake forms', 'Reminders & recalls', 'Review requests', 'Before/after gallery', 'Extra location', 'Extra language', 'Patient app'],
+    formPlaceholder: "We're a family dental clinic with 3 dentists and want patients to book online…",
   },
 
   /* ------------------------------------------------------------------ CONTRACTORS */
@@ -401,6 +409,8 @@ export const NICHES = [
     ],
     ctaWords: ['hired.', 'booked.', 'busy.', 'found.'],
     formType: 'Construction / trades',
+    formFeatures: ['Smart quote form', 'Project gallery', 'Site-visit booking', 'Service-area pages', 'Estimates & invoices', 'Client portal', 'Job pipeline app'],
+    formPlaceholder: "We do kitchen and bathroom renovations across the GTA and want more quote requests…",
   },
 
   /* ------------------------------------------------------------------ FITNESS */
@@ -481,6 +491,8 @@ export const NICHES = [
     ],
     ctaWords: ['packed.', 'booked.', 'strong.', 'full.'],
     formType: 'Gym / fitness studio',
+    formFeatures: ['Class booking', 'Memberships & passes', 'Waitlists & drop-ins', 'Trainer & PT booking', 'Digital check-in', 'Free-trial sign-up', 'Online shop', 'Member app'],
+    formPlaceholder: "We're a yoga studio with 12 classes a week and want members to book and pay online…",
   },
 
   /* ------------------------------------------------------------------ RETAIL */
@@ -561,5 +573,7 @@ export const NICHES = [
     ],
     ctaWords: ['open.', 'online.', 'busy.', 'sold.'],
     formType: 'Retail / boutique',
+    formFeatures: ['Online store', 'Click & collect', 'Local delivery', 'Gift cards & loyalty', 'POS / inventory sync', 'Product SEO & social selling', 'Shopping app'],
+    formPlaceholder: "We're a boutique with about 200 products and want to sell online with local pickup…",
   },
 ];

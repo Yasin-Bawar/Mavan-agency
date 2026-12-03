@@ -752,14 +752,31 @@
           <form class="contact-form" id="contact-form" novalidate data-email="hello@mavan.app" data-endpoint="/api/contact" data-page="Dental clinics landing page">
             <div class="hp" aria-hidden="true"><label for="f-website">Website</label><input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>
             <fieldset class="chips">
-              <legend>What do you need?</legend>
+              <legend>Website size</legend>
               <div class="chip-list">
-                <label class="chip"><input type="checkbox" name="services" value="Website" /><span>Website</span></label>
-                <label class="chip"><input type="checkbox" name="services" value="Booking system" /><span>Booking system</span></label>
-                <label class="chip"><input type="checkbox" name="services" value="Online ordering" /><span>Online ordering</span></label>
-                <label class="chip"><input type="checkbox" name="services" value="Mobile app" /><span>Mobile app</span></label>
-                <label class="chip"><input type="checkbox" name="services" value="Branding & SEO" /><span>Branding &amp; SEO</span></label>
-                <label class="chip"><input type="checkbox" name="services" value="Something else" /><span>Something else</span></label>
+                <label class="chip"><input type="radio" name="size" value="1 page" data-detail="Website size" /><span>1 page</span></label>
+                <label class="chip"><input type="radio" name="size" value="3 pages" data-detail="Website size" /><span>3 pages</span></label>
+                <label class="chip"><input type="radio" name="size" value="5 pages" data-detail="Website size" /><span>5 pages</span></label>
+                <label class="chip"><input type="radio" name="size" value="10 pages" data-detail="Website size" /><span>10 pages</span></label>
+                <label class="chip"><input type="radio" name="size" value="15 pages" data-detail="Website size" /><span>15 pages</span></label>
+                <label class="chip"><input type="radio" name="size" value="Not sure yet" data-detail="Website size" /><span>Not sure yet</span></label>
+              </div>
+            </fieldset>
+
+            <fieldset class="chips">
+              <legend>What does your clinic need?</legend>
+              <div class="chip-list">
+                <label class="chip"><input type="checkbox" name="features" value="Online appointments" data-detail="Features" /><span>Online appointments</span></label>
+                <label class="chip"><input type="checkbox" name="features" value="Digital intake forms" data-detail="Features" /><span>Digital intake forms</span></label>
+                <label class="chip"><input type="checkbox" name="features" value="Reminders &amp; recalls" data-detail="Features" /><span>Reminders &amp; recalls</span></label>
+                <label class="chip"><input type="checkbox" name="features" value="Review requests" data-detail="Features" /><span>Review requests</span></label>
+                <label class="chip"><input type="checkbox" name="features" value="Before/after gallery" data-detail="Features" /><span>Before/after gallery</span></label>
+                <label class="chip"><input type="checkbox" name="features" value="Extra location" data-detail="Features" /><span>Extra location</span></label>
+                <label class="chip"><input type="checkbox" name="features" value="Extra language" data-detail="Features" /><span>Extra language</span></label>
+                <label class="chip"><input type="checkbox" name="features" value="Patient app" data-detail="Features" /><span>Patient app</span></label>
+                <label class="chip"><input type="checkbox" name="features" value="Logo &amp; branding" data-detail="Features" /><span>Logo &amp; branding</span></label>
+                <label class="chip"><input type="checkbox" name="features" value="Google &amp; local SEO" data-detail="Features" /><span>Google &amp; local SEO</span></label>
+                <label class="chip"><input type="checkbox" name="features" value="3D sections" data-detail="Features" /><span>3D sections</span></label>
               </div>
             </fieldset>
 
@@ -807,7 +824,7 @@
 
             <div class="field">
               <label for="f-message">Tell us about your project</label>
-              <textarea id="f-message" name="message" rows="4" placeholder="We're a 4-chair barbershop and want customers to book and pay online…"></textarea>
+              <textarea id="f-message" name="message" rows="4" placeholder="We're a family dental clinic with 3 dentists and want patients to book online…"></textarea>
             </div>
 
             <button type="submit" class="btn btn-accent btn-block">Send message<span class="btn-icon"><svg class="i"><use href="#i-arrow"/></svg></span></button>
