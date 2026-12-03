@@ -19,7 +19,7 @@ export const SIZES = [
 export const GENERAL = [
   ['Online booking', 'Customers book 24/7 with reminders and deposits, plus an app to manage your bookings', 100, 29, 'plan'],
   ['Online ordering', 'Pickup & delivery at 0% commission, plus an app to manage your orders', 200, 39, 'plan'],
-  ['Online store', 'Up to 100 products with card payments, plus an app to manage your orders', 599, 39, 'plan'],
+  ['Online store', 'Up to 100 products with card payments, plus an app to manage your orders', 600, 39, 'plan'],
 ];
 
 // Step 3: an app your customers download (pick one). Not needed to manage bookings or orders: that app is included above.

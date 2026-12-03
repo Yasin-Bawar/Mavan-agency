@@ -600,7 +600,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Online store', 'Up to 100 products with card payments, click & collect, local delivery, gift cards and loyalty, plus an app to manage your orders', 599, 39, 'plan'],
+      ['Online store', 'Up to 100 products with card payments, click & collect, local delivery, gift cards and loyalty, plus an app to manage your orders', 600, 39, 'plan'],
     ],
     formPlaceholder: "We're a boutique with about 200 products and want to sell online with local pickup…",
   },
