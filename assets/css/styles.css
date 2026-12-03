@@ -234,6 +234,7 @@ html.js .reveal.is-in { animation: reveal-up 1s var(--ease) backwards; animation
   transition: color 0.25s, background-color 0.25s;
 }
 .nav-links a:hover { color: var(--ink); }
+@media (max-width: 1040px) { .nav-links a { padding-inline: 10px; } }
 .nav-links a.is-active { color: var(--ink); background: var(--bg-soft); }
 
 .nav-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
@@ -286,6 +287,37 @@ html.js .reveal.is-in { animation: reveal-up 1s var(--ease) backwards; animation
 .menu-open .mm-link { opacity: 1; transform: none; transition-delay: calc(0.08s + var(--i) * 0.05s); }
 .mm-foot { display: grid; gap: 14px; justify-items: start; }
 .mm-foot .nav-status { display: inline-flex; }
+
+/* Service switch: Websites | Creators (the two Mavan services) */
+.service-switch {
+  display: inline-flex; align-items: center; gap: 2px; height: 44px; padding: 4px;
+  border-radius: 999px; background: rgba(13, 13, 13, 0.05);
+}
+.service-switch a {
+  display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 14px;
+  border-radius: 999px; font-size: 13.5px; font-weight: 500; color: var(--muted);
+  transition: color 0.25s, background 0.25s;
+}
+.service-switch a .i { font-size: 15px; }
+.service-switch a:hover { color: var(--ink); }
+.service-switch a[aria-current] { background: #fff; color: var(--ink); box-shadow: var(--shadow-s); }
+.service-switch a[aria-current] .i { color: var(--accent); }
+
+/* The switch takes the place of the "booking projects" badge; the badge stays in the mobile menu */
+.nav-right:has(.service-switch) > .nav-status { display: none; }
+@media (max-width: 1480px) {
+  /* Icons only on narrower screens: the label stays readable for screen readers */
+  .nav-right:has(.lang-switch) .service-switch a span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .nav-right:has(.lang-switch) .service-switch a { padding: 0 11px; }
+}
+@media (max-width: 1080px) {
+  .service-switch a span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .service-switch a { padding: 0 11px; }
+  .nav-right:has(.lang-switch) .service-switch { display: none; } /* the mobile menu and footer still link both services */
+}
+@media (max-width: 960px) { .service-switch { display: none; } }
 
 /* Language switch: EN | دری (the Dari page lives at /afg/) */
 .lang-switch {

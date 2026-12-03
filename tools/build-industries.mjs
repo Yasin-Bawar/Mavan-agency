@@ -17,7 +17,8 @@ const SITE = 'https://mavan.app';
 // Same prices as the homepage pricing section. Change them here and in index.html together.
 const PRICES = { starter: '$250', growth: '$500', custom: '$1,000+', care: '$49/mo' };
 
-const INDEX = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+// The websites homepage (moved to /websites/ when mavan.app became the service gateway)
+const INDEX = fs.readFileSync(path.join(ROOT, 'websites/index.html'), 'utf8');
 
 /* ---------- helpers ---------- */
 const slice = (s, start, end, from = 0) => {
@@ -49,7 +50,7 @@ const conceptFromHome = (name, base) => {
   if (k < 0) return null;
   const start = INDEX.lastIndexOf('<article class="case reveal">', k);
   const end = INDEX.indexOf('</article>', k) + '</article>'.length;
-  return INDEX.slice(start, end).replace(/(src|href)="assets\//g, `$1="${base}assets/`);
+  return INDEX.slice(start, end).replace(/(src|href)="(?:\.\.\/)?assets\//g, `$1="${base}assets/`);
 };
 
 // Contractors don't have a homepage concept yet, so this one is built here
@@ -142,7 +143,7 @@ const nav = ({ base, links, cta }) => `
 
   <header class="nav" id="nav">
     <div class="nav-inner">
-      <a href="${base}" class="brand" aria-label="Mavan home">
+      <a href="${base}websites/" class="brand" aria-label="Mavan home">
         <span class="brand-mark">
           ${BRAND_SVG}
         </span>
@@ -165,7 +166,7 @@ const nav = ({ base, links, cta }) => `
     <nav aria-label="Mobile">
       ${links.map(([href, label], k) => `<a class="mm-link" href="${href}" style="--i:${k}">${label}${icon('i-arrow-ur')}</a>`).join('\n      ')}
       <a class="mm-link" href="${base}industries/" style="--i:${links.length}">All industries${icon('i-arrow-ur')}</a>
-      <a class="mm-link" href="${base}" style="--i:${links.length + 1}">Mavan home${icon('i-arrow-ur')}</a>
+      <a class="mm-link" href="${base}websites/" style="--i:${links.length + 1}">Mavan home${icon('i-arrow-ur')}</a>
     </nav>
     <div class="mm-foot">
       ${NAV_STATUS}
@@ -178,7 +179,7 @@ const footer = (base) => `
     <div class="footer-card">
       <div class="footer-top">
         <div class="footer-brand">
-          <a href="${base}" class="brand brand--light" aria-label="Mavan home">
+          <a href="${base}websites/" class="brand brand--light" aria-label="Mavan home">
             <span class="brand-mark">
               ${BRAND_SVG_LIGHT}
             </span>
@@ -191,11 +192,11 @@ const footer = (base) => `
 
         <div class="footer-col">
           <h4>Services</h4>
-          <a href="${base}#services">Websites</a>
-          <a href="${base}#services">Booking systems</a>
-          <a href="${base}#services">Online ordering</a>
-          <a href="${base}#services">Mobile apps</a>
-          <a href="${base}#services">Branding &amp; SEO</a>
+          <a href="${base}websites/#services">Websites</a>
+          <a href="${base}websites/#services">Booking systems</a>
+          <a href="${base}websites/#services">Online ordering</a>
+          <a href="${base}websites/#services">Mobile apps</a>
+          <a href="${base}websites/#services">Branding &amp; SEO</a>
         </div>
         <div class="footer-col">
           <h4>Industries</h4>
@@ -204,10 +205,11 @@ const footer = (base) => `
         <div class="footer-col">
           <h4>Studio</h4>
           <a href="${base}industries/">All industries</a>
-          <a href="${base}#work">Example designs</a>
-          <a href="${base}#process">Process</a>
-          <a href="${base}#pricing">Pricing</a>
-          <a href="${base}#faq">FAQ</a>
+          <a href="${base}partners/">Creator Partnerships</a>
+          <a href="${base}websites/#work">Example designs</a>
+          <a href="${base}websites/#process">Process</a>
+          <a href="${base}websites/#pricing">Pricing</a>
+          <a href="${base}websites/#faq">FAQ</a>
           <a href="${base}afg/" hreflang="fa-AF" lang="fa-AF" dir="rtl" data-lang="fa">دری</a>
         </div>
       </div>
@@ -315,7 +317,7 @@ const nichePage = (n) => {
         '@type': 'BreadcrumbList',
         '@id': `${url}#breadcrumb`,
         itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE}/` },
+          { '@type': 'ListItem', position: 1, name: 'Websites', item: `${SITE}/websites/` },
           { '@type': 'ListItem', position: 2, name: 'Industries', item: `${SITE}/industries/` },
           { '@type': 'ListItem', position: 3, name: plain(n.short), item: url },
         ],
@@ -351,7 +353,7 @@ ${nav({ base, links, cta: 'Get a free demo' })}
       <div class="container">
         <nav class="crumbs" aria-label="Breadcrumb">
           <ol>
-            <li><a href="${base}">Home</a></li>
+            <li><a href="${base}websites/">Websites</a></li>
             <li><a href="${base}industries/">Industries</a></li>
             <li aria-current="page">${n.short}</li>
           </ol>
@@ -705,7 +707,7 @@ const hubPage = () => {
       {
         '@type': 'BreadcrumbList',
         itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE}/` },
+          { '@type': 'ListItem', position: 1, name: 'Websites', item: `${SITE}/websites/` },
           { '@type': 'ListItem', position: 2, name: 'Industries', item: url },
         ],
       },
@@ -722,7 +724,7 @@ ${nav({ base, links: [['#pick', 'Industries'], ['#contact', 'Contact']], cta: 'B
       <div class="container">
         <nav class="crumbs" aria-label="Breadcrumb">
           <ol>
-            <li><a href="${base}">Home</a></li>
+            <li><a href="${base}websites/">Websites</a></li>
             <li aria-current="page">Industries</li>
           </ol>
         </nav>
@@ -750,7 +752,7 @@ ${nav({ base, links: [['#pick', 'Industries'], ['#contact', 'Contact']], cta: 'B
         </div>
       </div>
     </section>
-${bigCta('Let’s get your business fully', ['booked.', 'online.', 'packed.', 'digital.'], 'Free 30-minute strategy call. No pressure, no jargon, just a clear plan.', `${base}#pricing`)}
+${bigCta('Let’s get your business fully', ['booked.', 'online.', 'packed.', 'digital.'], 'Free 30-minute strategy call. No pressure, no jargon, just a clear plan.', `${base}websites/#pricing`)}
 
     ${contactFor({ ...fakeNiche, formType: 'Other' }, 1).replace('<h2 class="h2 reveal">Tell us about <em>your business.</em></h2>', '<h2 class="h2 reveal">Tell us about <em>your business.</em></h2>')}
   </main>
@@ -774,8 +776,12 @@ NICHES.forEach((n) => write(`industries/${n.slug}/index.html`, nichePage(n)));
 const today = new Date().toISOString().slice(0, 10);
 const urls = [
   [`${SITE}/`, '1.0'],
+  [`${SITE}/websites/`, '1.0'],
   [`${SITE}/industries/`, '0.9'],
   ...NICHES.map((n) => [`${SITE}/industries/${n.slug}/`, '0.9']),
+  [`${SITE}/partners/`, '0.9'],
+  [`${SITE}/partners/brands/`, '0.8'],
+  [`${SITE}/partners/creators/`, '0.8'],
   [`${SITE}/afg/`, '0.7'],
 ];
 write(

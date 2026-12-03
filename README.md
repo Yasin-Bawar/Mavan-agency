@@ -5,8 +5,10 @@ A premium, white-themed, Framer-style website for **Mavan**, a studio that build
 Live at **https://mavan.app**. Plain HTML, CSS and JavaScript with no build step and no dependencies, plus one serverless function that emails contact-form enquiries through [Resend](https://resend.com).
 
 ```
-index.html              → all page content (English)
-afg/index.html          → the same site in Dari, right-to-left (mavan.app/afg/)
+index.html              → the gateway: choose Websites & Software or Creator Partnerships (generated)
+websites/index.html     → the websites & software site (English), mavan.app/websites/
+partners/               → Creator Partnerships: hub, brands/ and creators/ (generated)
+afg/index.html          → the websites site in Dari, right-to-left (mavan.app/afg/)
 industries/             → one landing page per industry + the hub (mavan.app/industries/), generated
 assets/css/styles.css   → design system, layout, device mockups
 assets/css/afg.css      → Dari page only: Vazirmatn font, RTL mirroring, Dastarkhan mockup
@@ -79,7 +81,7 @@ The website and app examples are built as real HTML/CSS layouts filled with **re
 - It shares `styles.css` and `main.js` with the English page; `afg.css` only adds the font and mirrors left/right. `main.js` switches to Dari automatically when `<html lang="fa-…">` (industry copy in `INDUSTRIES_FA`, form messages, Persian month names and digits).
 - The contact form posts to the same `/api/contact`. Enquiries from this page are marked **Page: Dari page (/afg)** in the email, so you know to reply in Dari.
 - The **EN | دری** switch in the nav (on every screen size) moves between the two pages. The choice is remembered in the browser: someone who picked Dari is sent straight to `/afg/` the next time they open mavan.app, until they switch back to EN.
-- Change the email or phone in **both** `index.html` and `afg/index.html`. Prices differ on purpose (see above).
+- Change the email or phone in `websites/index.html`, `afg/index.html` and `tools/build-partners.mjs` (then rebuild). Prices differ on purpose (see above).
 
 ## Industry landing pages (`/industries/`)
 
@@ -107,11 +109,36 @@ node tools/build-industries.mjs   # rewrites industries/**/index.html and sitema
 node tools/og-images.mjs          # only if titles or colours changed (needs Playwright)
 ```
 
-The build copies the icon sprite, the concept designs and the contact form from `index.html`, so run it again after changing those on the homepage. Prices on the industry pages come from `PRICES` at the top of `tools/build-industries.mjs`: change them there and in `index.html` together, then rebuild. Don't hand-edit `industries/**/index.html`; the next build overwrites it.
+The build copies the icon sprite, the concept designs and the contact form from `websites/index.html`, so run it again after changing those on the websites page. Prices on the industry pages come from `PRICES` at the top of `tools/build-industries.mjs`: change them there and in `websites/index.html` together, then rebuild. Don't hand-edit `industries/**/index.html`; the next build overwrites it.
+
+## Gateway and Creator Partnerships (`/`, `/partners/`)
+
+`mavan.app` opens a gateway where visitors choose one of the two services:
+
+| Page | URL |
+| --- | --- |
+| Gateway: choose a service | `/` |
+| Websites & Software (the original homepage) | `/websites/` |
+| Creator Partnerships hub | `/partners/` |
+| For brands (enquiry form) | `/partners/brands/` |
+| For creators (application form) | `/partners/creators/` |
+
+Old links such as `mavan.app/#pricing` forward to `/websites/#pricing` automatically.
+
+Creator Partnerships connects brands with content creators and creators with brands; Mavan is the middleman. The pages say "we earn a commission only when a deal goes ahead" and **don't show the percentage**. Interface mock-ups are marked "Example", and avatars are abstract initials, never real people.
+
+Both forms send through the same `/api/contact` endpoint. Extra answers (platform, audience size, niche…) travel as `details`, and only the labels listed in `DETAIL_LABELS` in `lib/contact.js` are accepted. Emails arrive with the subject **New creator application: …** or **New brand enquiry: …**.
+
+**These pages are generated too.** Edit `tools/build-partners.mjs` (copy and layout) or `assets/css/partners.css` (design), then run:
+
+```bash
+node tools/build-partners.mjs     # rewrites index.html and partners/**/index.html
+node tools/build-industries.mjs   # refreshes sitemap.xml
+```
 
 ## Brand
 
-**Mavan** uses a lowercase wordmark (`mavan`, Inter Tight 600) next to an app-icon mark: a geometric "m" with the orange notification badge, the "new booking" moment the studio sells. The mark is inline SVG in `index.html` (dark version in the nav, light version in the footer) and in `assets/img/favicon.svg`. The giant footer wordmark repeats the orange badge.
+**Mavan** uses a lowercase wordmark (`mavan`, Inter Tight 600) next to an app-icon mark: a geometric "m" with the orange notification badge, the "new booking" moment the studio sells. The mark is inline SVG in `websites/index.html` (dark version in the nav, light version in the footer) and in `assets/img/favicon.svg`. The giant footer wordmark repeats the orange badge.
 
 ## Before going live: replace the placeholders
 
@@ -119,14 +146,14 @@ The content is written to be realistic, but it is **sample content**. Swap it fo
 
 | What | Where |
 | --- | --- |
-| Contact email (`hello@mavan.app`) | `index.html` and `afg/index.html`: search for `hello@mavan.app` (shown address, mailto link and form fallback). Where form emails go is set by `CONTACT_TO` on Netlify. |
-| Phone (`+93 79 881 9664`) | `index.html` and `afg/index.html`: contact section and footer (search for `tel:+93798819664`) |
+| Contact email (`hello@mavan.app`) | `websites/index.html` and `afg/index.html`: search for `hello@mavan.app` (shown address, mailto link and form fallback). Where form emails go is set by `CONTACT_TO` on Netlify. |
+| Phone (`+93 79 881 9664`) | `websites/index.html` and `afg/index.html`: contact section and footer (search for `tel:+93798819664`) |
 | Form delivery | Handled by `api/contact.js` + Resend (see *Deploy*). `data-endpoint="/api/contact"` on `#contact-form`; clear it to make the form open the visitor's email app instead. |
-| Prices ($250 Starter / $500 Growth / $1,000+ Custom App, care plans from $49/mo; the Dari page has its own Afghan pricing, see above) | `index.html` and `afg/index.html`: Pricing section, the "from $…" line under each example design, and the Budget chips in the contact form. The industry pages read them from `PRICES` in `tools/build-industries.mjs` (rebuild after changing). |
-| Example designs (Bella Napoli, Fade Factory, Glow Studio, Iron Temple, SmileCare, Petal & Stem) | `index.html` → Example designs. These are clearly labelled **concepts**, not clients. When you launch real projects, swap a concept for the real one (with the client's permission) and you can add genuine results and testimonials then. The site deliberately shows no reviews, ratings or client logos until they are real. |
+| Prices ($250 Starter / $500 Growth / $1,000+ Custom App, care plans from $49/mo; the Dari page has its own Afghan pricing, see above) | `websites/index.html` and `afg/index.html`: Pricing section, the "from $…" line under each example design, and the Budget chips in the contact form. The industry pages read them from `PRICES` in `tools/build-industries.mjs` (rebuild after changing). |
+| Example designs (Bella Napoli, Fade Factory, Glow Studio, Iron Temple, SmileCare, Petal & Stem) | `websites/index.html` → Example designs. These are clearly labelled **concepts**, not clients. When you launch real projects, swap a concept for the real one (with the client's permission) and you can add genuine results and testimonials then. The site deliberately shows no reviews, ratings or client logos until they are real. |
 | Industry copy & app previews | `assets/js/main.js` → `INDUSTRIES` (homepage tabs), `INDUSTRIES_FA` (the Dari page's own industries) and `APP_SCREENS` (one app layout per industry, also used on the industry pages). The industry pages' own copy is in `tools/niches.mjs`. |
-| Social links | `index.html` footer (`href="#"`) |
-| Domain | `https://mavan.app` is set in `index.html` and `afg/index.html` (canonical and language links, `og:url`, `og:image`, `twitter:image`) |
+| Social links | `websites/index.html` footer (`href="#"`) |
+| Domain | `https://mavan.app` is set in `websites/index.html` and `afg/index.html` (canonical and language links, `og:url`, `og:image`, `twitter:image`) |
 
 The "Booking projects for …" badge always shows next month automatically.
 

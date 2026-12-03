@@ -57,7 +57,8 @@
     progress.style.transform = `scaleX(${max > 0 ? y / max : 0})`;
   });
 
-  const navLinks = $$('.nav-links a');
+  // Only in-page links (#section) light up; links to other pages are left alone
+  const navLinks = $$('.nav-links a').filter((a) => (a.getAttribute('href') || '').startsWith('#'));
   const watched = [$('#top'), ...navLinks.map((a) => $(a.getAttribute('href')))].filter(Boolean);
   const navObserver = new IntersectionObserver(
     (entries) => {
@@ -1131,6 +1132,44 @@
   }
 
   /* ------------------------------------------------------------------
+     Two-way switch (Creator Partnerships: "For brands" / "For creators")
+     ------------------------------------------------------------------ */
+  $$('[data-switch]').forEach((group) => {
+    const tabs = $$('[role="tab"]', group);
+    const select = (tab, focus) => {
+      tabs.forEach((t) => {
+        const on = t === tab;
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+        const panel = document.getElementById(t.getAttribute('aria-controls'));
+        if (panel) panel.hidden = !on;
+      });
+      group.style.setProperty('--at', tabs.indexOf(tab));
+      if (focus) tab.focus();
+    };
+    tabs.forEach((tab, k) => {
+      tab.addEventListener('click', () => select(tab));
+      tab.addEventListener('keydown', (e) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (step) select(tabs[(k + step + tabs.length) % tabs.length], true);
+      });
+    });
+  });
+
+  /* ------------------------------------------------------------------
+     Soft light that follows the pointer on the big choice cards
+     ------------------------------------------------------------------ */
+  if (!reduceMotion) {
+    $$('[data-spot]').forEach((card) =>
+      card.addEventListener('pointermove', (e) => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+        card.style.setProperty('--my', `${e.clientY - r.top}px`);
+      })
+    );
+  }
+
+  /* ------------------------------------------------------------------
      FAQ accordion
      ------------------------------------------------------------------ */
   $$('.faq-item').forEach((item) => {
@@ -1252,6 +1291,15 @@
       if (!validate()) return;
 
       const data = new FormData(form);
+      // Extra answers (creator and brand forms): every field marked data-detail="Label"
+      const details = {};
+      $$('[data-detail]', form).forEach((el) => {
+        if ((el.type === 'checkbox' || el.type === 'radio') && !el.checked) return;
+        const value = String(el.value || '').trim();
+        if (!value) return;
+        const label = el.dataset.detail;
+        details[label] = details[label] ? `${details[label]}, ${value}` : value;
+      });
       const payload = {
         name: data.get('name').trim(),
         email: data.get('email').trim(),
@@ -1260,6 +1308,7 @@
         services: data.getAll('services'),
         budget: data.get('budget') || '',
         message: (data.get('message') || '').trim(),
+        details,
       };
       const endpoint = form.dataset.endpoint;
       const email = form.dataset.email;
@@ -1275,7 +1324,7 @@
           });
           const result = await res.json().catch(() => ({}));
           if (res.ok && result.ok) {
-            showSuccess(T.sent);
+            showSuccess(form.dataset.sent || T.sent);
           } else if (res.status === 400 && result.field && form.elements[result.field]) {
             setError(form.elements[result.field], isFa ? T[result.field] || result.error : result.error);
             form.elements[result.field].focus();
@@ -1291,6 +1340,7 @@
             `Business type: ${payload.type || '-'}`,
             `Looking for: ${payload.services.join(', ') || '-'}`,
             `Budget: ${payload.budget || '-'}`,
+            ...Object.entries(details).map(([k, v]) => `${k}: ${v}`),
             '',
             payload.message || '',
           ].join('\n');
