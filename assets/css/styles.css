@@ -1657,6 +1657,43 @@ html.js .svc:not(.is-in) .cal-grid i.on { transform: scale(0.6); opacity: 0; }
 .t-card--why h3 { font-family: var(--font-display); font-size: 21px; font-weight: 500; letter-spacing: -0.03em; }
 .t-card--why p { font-size: 15px; line-height: 1.55; color: var(--muted); }
 
+/* Launch check card: shows the standard every site meets */
+.t-card--craft { gap: 0; }
+.t-card--craft > * { position: relative; z-index: 1; }
+.craft-kicker {
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
+  padding: 6px 12px 6px 9px; border-radius: 999px; background: rgba(255, 255, 255, 0.08);
+  font-size: 12.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #ffb48a;
+}
+.craft-kicker .i { font-size: 15px; color: var(--accent); }
+.craft-title {
+  margin-top: 20px; max-width: 22ch; color: #fff;
+  font-family: var(--font-display); font-size: clamp(26px, 2.8vw, 38px); font-weight: 500; line-height: 1.1; letter-spacing: -0.035em;
+}
+.craft-title em { font-family: var(--font-serif); font-style: italic; font-weight: 400; letter-spacing: -0.01em; color: var(--accent); }
+.craft-list { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; margin: 30px 0 0; padding: 0; list-style: none; }
+.craft-list li { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.4; color: rgba(255, 255, 255, 0.86); }
+.craft-tick {
+  display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-size: 13px; box-shadow: 0 0 0 4px rgba(255, 90, 31, 0.18);
+}
+/* Ticks pop in one after another when the card scrolls into view */
+html.js .t-card--craft.is-in .craft-tick { animation: tick-in 0.6s var(--ease) backwards; animation-delay: calc(0.35s + var(--n, 0) * 0.12s); }
+@keyframes tick-in { from { transform: scale(0.3); opacity: 0; } }
+.craft-foot {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  margin-top: 30px; padding-top: 22px; border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.craft-status {
+  display: inline-flex; align-items: center; gap: 9px; padding: 7px 14px 7px 11px; border-radius: 999px;
+  background: rgba(34, 197, 94, 0.14); color: #86efac; font-size: 13.5px; font-weight: 600;
+}
+.craft-dot { width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.2); }
+.craft-note { font-size: 13.5px; color: rgba(255, 255, 255, 0.5); }
+@media (max-width: 640px) {
+  .craft-list { grid-template-columns: 1fr; }
+}
+
 /* ==========================================================================
    07 — PRICING
    ========================================================================== */

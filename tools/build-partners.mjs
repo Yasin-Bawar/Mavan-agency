@@ -310,7 +310,7 @@ const gateway = () => {
         </div>
 
         <div class="doors" data-stagger>
-          <a class="door door--web reveal" href="websites/" data-spot>
+          <a class="door door--web reveal" href="websites/">
             <span class="door-stage" aria-hidden="true">
               <span class="dw-laptop">
                 <span class="dw-screen">
@@ -334,15 +334,22 @@ const gateway = () => {
               <span class="door-chip door-chip--a">${icon('i-check')}Booking confirmed</span>
             </span>
             <div class="door-body">
-              <span class="door-kicker">01 · Build</span>
+              <span class="door-meta"><span class="door-num">01</span>For local businesses</span>
               <h2 class="door-title">Websites &amp; Software</h2>
               <p class="door-text">Websites, online booking, ordering systems and apps for restaurants, salons, clinics and local businesses.</p>
-              <span class="door-tags"><span>Websites</span><span>Booking</span><span>Ordering</span><span>Apps</span><span class="door-price">From $250</span></span>
+              <ul class="door-list">
+                <li>${icon('i-check')}Custom websites that bring in customers</li>
+                <li>${icon('i-check')}Online booking and ordering</li>
+                <li>${icon('i-check')}Apps and custom software</li>
+              </ul>
             </div>
-            <span class="door-go" aria-hidden="true">${icon('i-arrow')}</span>
+            <span class="door-foot">
+              <span class="door-note"><b>From $250</b>Fixed price, no surprises</span>
+              <span class="door-cta">Explore websites<span class="door-cta-ico">${icon('i-arrow')}</span></span>
+            </span>
           </a>
 
-          <a class="door door--cp reveal" href="partners/" data-spot>
+          <a class="door door--cp reveal" href="partners/">
             <span class="door-stage" aria-hidden="true">
               <span class="dc-orbit"></span>
               <span class="dc-fan">
@@ -352,12 +359,19 @@ const gateway = () => {
               <span class="door-chip door-chip--c"><span class="dc-pair"><span class="dc-sq">${icon('i-store')}</span>${avatar('C', 0, 22)}</span>Matched</span>
             </span>
             <div class="door-body">
-              <span class="door-kicker">02 · Partner</span>
+              <span class="door-meta"><span class="door-num">02</span>For brands &amp; creators<span class="door-new">New</span></span>
               <h2 class="door-title">Creator Partnerships</h2>
               <p class="door-text">We connect brands with content creators, and creators with paid brand deals. We handle the match and the details.</p>
-              <span class="door-tags"><span>For brands</span><span>For creators</span><span>Paid per deal</span><span class="door-new">New</span></span>
+              <ul class="door-list">
+                <li>${icon('i-check')}Brands: creators who fit your audience</li>
+                <li>${icon('i-check')}Creators: paid deals from brands you like</li>
+                <li>${icon('i-check')}We handle the brief and the follow-up</li>
+              </ul>
             </div>
-            <span class="door-go" aria-hidden="true">${icon('i-arrow')}</span>
+            <span class="door-foot">
+              <span class="door-note"><b>No sign-up fees</b>We earn only when a deal goes ahead</span>
+              <span class="door-cta">Explore partnerships<span class="door-cta-ico">${icon('i-arrow')}</span></span>
+            </span>
           </a>
         </div>
       </div>
