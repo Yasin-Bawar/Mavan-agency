@@ -84,7 +84,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Online ordering', 'Pickup & delivery at 0% commission, QR table ordering, reservations, gift cards and catering orders, plus an app to manage your orders', 200, 39, 'plan'],
+      ['Online ordering', 'Pickup & delivery at 0% commission, QR table ordering, reservations, gift cards and catering orders, plus an app to manage your orders', 500, 39, 'plan'],
     ],
     formPlaceholder: "We're a 40-seat café and want customers to order pickup online…",
   },
@@ -170,7 +170,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Online booking', '24/7 booking with reminders, deposits, barber profiles, a walk-in queue and memberships, plus an app to manage your bookings', 100, 29, 'plan'],
+      ['Online booking', '24/7 booking with reminders, deposits, barber profiles, a walk-in queue and memberships, plus an app to manage your bookings', 400, 29, 'plan'],
     ],
     formPlaceholder: "We're a 4-chair barbershop and want customers to book and pay online…",
   },
@@ -256,7 +256,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Online booking', 'Booking with deposits, reminders, client notes, a portfolio gallery, gift cards and packages, plus an app to manage your bookings', 100, 29, 'plan'],
+      ['Online booking', 'Booking with deposits, reminders, client notes, a portfolio gallery, gift cards and packages, plus an app to manage your bookings', 400, 29, 'plan'],
     ],
     formPlaceholder: "We're a hair and nail salon with 5 stylists and want online booking with deposits…",
   },
@@ -342,7 +342,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Online appointments', 'Patients book 24/7, digital intake forms, reminders and recalls, review requests and a before/after gallery, plus an app for your front desk', 200, 49, 'plan'],
+      ['Online appointments', 'Patients book 24/7, digital intake forms, reminders and recalls, review requests and a before/after gallery, plus an app for your front desk', 600, 49, 'plan'],
     ],
     formPlaceholder: "We're a family dental clinic with 3 dentists and want patients to book online…",
   },
@@ -428,7 +428,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Quote & job system', 'A quote form that takes photos and gives an estimate range, a project gallery, site-visit booking and estimates & invoices, plus an app to track leads and jobs', 299, 29, 'plan'],
+      ['Quote & job system', 'A quote form that takes photos and gives an estimate range, a project gallery, site-visit booking and estimates & invoices, plus an app to track leads and jobs', 500, 29, 'plan'],
     ],
     formPlaceholder: "We do kitchen and bathroom renovations across the GTA and want more quote requests…",
   },
@@ -514,7 +514,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Class booking', 'Members book classes 24/7, memberships and class packs, waitlists, PT booking, QR check-in and free-trial sign-up, plus an app to manage it all', 100, 29, 'plan'],
+      ['Class booking', 'Members book classes 24/7, memberships and class packs, waitlists, PT booking, QR check-in and free-trial sign-up, plus an app to manage it all', 600, 39, 'plan'],
     ],
     formPlaceholder: "We're a yoga studio with 12 classes a week and want members to book and pay online…",
   },
@@ -600,7 +600,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Online store', 'Up to 100 products with card payments, click & collect, local delivery, gift cards and loyalty, plus an app to manage your orders', 600, 39, 'plan'],
+      ['Online store', 'Up to 100 products with card payments, click & collect, local delivery, gift cards and loyalty, plus an app to manage your orders', 800, 39, 'plan'],
     ],
     formPlaceholder: "We're a boutique with about 200 products and want to sell online with local pickup…",
   },

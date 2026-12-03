@@ -1223,7 +1223,7 @@
       const from = shown;
       const start = performance.now();
       const step = (now) => {
-        const t = Math.min(1, (now - start) / 520);
+        const t = Math.max(0, Math.min(1, (now - start) / 520)); // the first frame can be stamped before start
         shown = from + (to - from) * (1 - Math.pow(1 - t, 3));
         amountEl.textContent = fmt(shown);
         if (t < 1) raf = requestAnimationFrame(step);
