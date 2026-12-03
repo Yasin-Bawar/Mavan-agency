@@ -81,7 +81,16 @@ export const NICHES = [
     ],
     ctaWords: ['ordered.', 'full.', 'busy.', 'booked.'],
     formType: 'Restaurant / café',
-    formFeatures: ['Online ordering', 'QR table ordering', 'Table reservations', 'Loyalty points', 'Gift cards', 'Catering orders', 'Ordering app'],
+    // [name, description, one-time price, monthly, 'plan' | 'add', flags] (see tools/quote.mjs)
+    formFeatures: [
+      ['Online ordering', 'Pickup & delivery orders, 0% commission', 200, 39, 'plan'],
+      ['QR table ordering', 'Guests scan, order and pay at the table', 199, 0],
+      ['Table reservations', 'Online bookings with reminders', 149, 0],
+      ['Loyalty points', 'Rewards that bring regulars back', 199, 0],
+      ['Gift cards', 'Sold online, used in the restaurant', 99, 0],
+      ['Catering orders', 'Event order form with deposits', 149, 0],
+      ['Ordering app', 'Your own iOS & Android ordering app', 499, 29, 'add'],
+    ],
     formPlaceholder: "We're a 40-seat café and want customers to order pickup online…",
   },
 
@@ -163,7 +172,16 @@ export const NICHES = [
     ],
     ctaWords: ['booked.', 'busy.', 'fresh.', 'full.'],
     formType: 'Barbershop',
-    formFeatures: ['Online booking', 'Deposits & prepay', 'Rebooking reminders', 'Walk-in queue', 'Barber profiles', 'Memberships', 'Booking app'],
+    // [name, description, one-time price, monthly, 'plan' | 'add', flags] (see tools/quote.mjs)
+    formFeatures: [
+      ['Online booking', 'Clients book 24/7 from Google & Instagram', 100, 29, 'plan'],
+      ['Deposits & prepay', 'Fewer no-shows with a deposit at booking', 99, 0],
+      ['Rebooking reminders', 'Reminds clients when the next cut is due', 99, 0],
+      ['Walk-in queue', 'QR check-in and a live wait time', 149, 0],
+      ['Barber profiles', "Each barber's photo, work and hours", 99, 0],
+      ['Memberships', 'Monthly cut plans with auto payments', 199, 0],
+      ['Booking app', 'Your own iOS & Android booking app', 499, 29, 'add'],
+    ],
     formPlaceholder: "We're a 4-chair barbershop and want customers to book and pay online…",
   },
 
@@ -245,7 +263,17 @@ export const NICHES = [
     ],
     ctaWords: ['booked.', 'glowing.', 'busy.', 'full.'],
     formType: 'Salon / spa',
-    formFeatures: ['Online booking', 'Deposits & cancellation fees', 'Gift cards & packages', 'Client notes & history', 'Rebooking reminders', 'Portfolio gallery', 'Product shop', 'Booking app'],
+    // [name, description, one-time price, monthly, 'plan' | 'add', flags] (see tools/quote.mjs)
+    formFeatures: [
+      ['Online booking', 'Clients book any service 24/7', 100, 29, 'plan'],
+      ['Deposits & cancellation fees', 'Protects you from last-minute cancels', 99, 0],
+      ['Gift cards & packages', 'Sold online, used at the salon', 149, 0],
+      ['Client notes & history', 'Preferences, formulas and past visits', 99, 0],
+      ['Rebooking reminders', 'Brings clients back on time', 99, 0],
+      ['Portfolio gallery', 'Before/after photos of your work', 99, 0],
+      ['Product shop', 'Sell hair and skin products online', 299, 10, 'add'],
+      ['Booking app', 'Your own iOS & Android booking app', 499, 29, 'add'],
+    ],
     formPlaceholder: "We're a hair and nail salon with 5 stylists and want online booking with deposits…",
   },
 
@@ -327,7 +355,17 @@ export const NICHES = [
     ],
     ctaWords: ['booked.', 'trusted.', 'found.', 'full.'],
     formType: 'Clinic / dentist',
-    formFeatures: ['Online appointments', 'Digital intake forms', 'Reminders & recalls', 'Review requests', 'Before/after gallery', 'Extra location', 'Extra language', 'Patient app'],
+    // [name, description, one-time price, monthly, 'plan' | 'add', flags] (see tools/quote.mjs)
+    formFeatures: [
+      ['Online appointments', 'Patients book visits online, 24/7', 200, 49, 'plan'],
+      ['Digital intake forms', 'New patients fill in forms before the visit', 299, 0],
+      ['Reminders & recalls', 'SMS & email for visits and cleanings', 149, 19, 'add'],
+      ['Review requests', 'Asks happy patients for a Google review', 99, 10, 'add'],
+      ['Before/after gallery', 'Show cosmetic and orthodontic results', 99, 0],
+      ['Extra location', 'A page and booking for each clinic', 99, 0],
+      ['Extra language', 'The full site in another language', 199, 0],
+      ['Patient app', 'Booking and reminders in your own app', 999, 39, 'add'],
+    ],
     formPlaceholder: "We're a family dental clinic with 3 dentists and want patients to book online…",
   },
 
@@ -409,7 +447,16 @@ export const NICHES = [
     ],
     ctaWords: ['hired.', 'booked.', 'busy.', 'found.'],
     formType: 'Construction / trades',
-    formFeatures: ['Smart quote form', 'Project gallery', 'Site-visit booking', 'Service-area pages', 'Estimates & invoices', 'Client portal', 'Job pipeline app'],
+    // [name, description, one-time price, monthly, 'plan' | 'add', flags] (see tools/quote.mjs)
+    formFeatures: [
+      ['Smart quote form', 'Job details, photos and an instant estimate', 299, 0],
+      ['Project gallery', 'Before/after photos of finished jobs', 99, 0],
+      ['Site-visit booking', 'Customers book an estimate visit online', 149, 0],
+      ['Service-area pages', 'A page for each town you serve', 49, 0, 'add', { each: 'town' }],
+      ['Estimates & invoices', 'Send, sign and get paid online', 199, 0],
+      ['Client portal', 'Job status, photos and payments', 799, 49, 'add'],
+      ['Job pipeline app', 'Track leads and jobs from your phone', 399, 29, 'add'],
+    ],
     formPlaceholder: "We do kitchen and bathroom renovations across the GTA and want more quote requests…",
   },
 
@@ -491,7 +538,17 @@ export const NICHES = [
     ],
     ctaWords: ['packed.', 'booked.', 'strong.', 'full.'],
     formType: 'Gym / fitness studio',
-    formFeatures: ['Class booking', 'Memberships & passes', 'Waitlists & drop-ins', 'Trainer & PT booking', 'Digital check-in', 'Free-trial sign-up', 'Online shop', 'Member app'],
+    // [name, description, one-time price, monthly, 'plan' | 'add', flags] (see tools/quote.mjs)
+    formFeatures: [
+      ['Class booking', 'Members book classes online, 24/7', 100, 29, 'plan'],
+      ['Memberships & passes', 'Monthly plans, class packs, auto renewals', 399, 0],
+      ['Waitlists & drop-ins', 'Fill every spot in every class', 149, 0],
+      ['Trainer & PT booking', 'Book personal training online', 149, 0],
+      ['Digital check-in', 'Members check in with a QR code', 149, 0],
+      ['Free-trial sign-up', 'Turn visitors into trial members', 99, 0],
+      ['Online shop', 'Sell merch and supplements', 299, 10, 'add'],
+      ['Member app', 'Booking, passes and check-in in an app', 999, 39, 'add'],
+    ],
     formPlaceholder: "We're a yoga studio with 12 classes a week and want members to book and pay online…",
   },
 
@@ -573,7 +630,16 @@ export const NICHES = [
     ],
     ctaWords: ['open.', 'online.', 'busy.', 'sold.'],
     formType: 'Retail / boutique',
-    formFeatures: ['Online store', 'Click & collect', 'Local delivery', 'Gift cards & loyalty', 'POS / inventory sync', 'Product SEO & social selling', 'Shopping app'],
+    // [name, description, one-time price, monthly, 'plan' | 'add', flags] (see tools/quote.mjs)
+    formFeatures: [
+      ['Online store', 'Up to 100 products with card payments', 599, 39, 'plan'],
+      ['Click & collect', 'Order online, pick up in store', 99, 0],
+      ['Local delivery', 'Delivery areas and fees by postal code', 99, 0],
+      ['Gift cards & loyalty', 'Gift cards online and points for regulars', 149, 0],
+      ['POS / inventory sync', 'Connect your shop system', 299, 0, 'add', { from: true }],
+      ['Product SEO & social selling', 'Products on Google, Instagram & Facebook', 199, 0],
+      ['Shopping app', 'Your own iOS & Android shopping app', 999, 39, 'add'],
+    ],
     formPlaceholder: "We're a boutique with about 200 products and want to sell online with local pickup…",
   },
 ];

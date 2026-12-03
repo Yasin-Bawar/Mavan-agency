@@ -1191,6 +1191,106 @@
      - With data-endpoint set (/api/contact) it POSTs JSON, which api/contact.js emails via Resend.
      - Otherwise it opens the visitor's email app with everything filled in.
      ------------------------------------------------------------------ */
+  /* ------------------------------------------------------------------
+     Live quote builder in the contact form (markup from tools/quote.mjs)
+     Adds up the picked size and features as they change. Monthly: the highest
+     hosting plan counts once ('plan'), apps and add-ons add on top ('add').
+     ------------------------------------------------------------------ */
+  const quote = $('[data-quote]');
+  if (quote) {
+    const total = $('[data-q-total]', quote);
+    const amountEl = $('[data-q-amount]', quote);
+    const fromEl = $('[data-q-from]', quote);
+    const monthlyEl = $('[data-q-monthly]', quote);
+    const linesEl = $('[data-q-lines]', quote);
+    const payEl = $('[data-q-pay]', quote);
+    const out = $('[data-q-out]', quote);
+    const monthlyDefault = monthlyEl.textContent;
+    const payDefault = payEl.textContent;
+    const fmt = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let shown = 0;
+    let raf = 0;
+    let before = new Set();
+
+    const countTo = (to) => {
+      cancelAnimationFrame(raf);
+      if (still.matches || shown === to) {
+        shown = to;
+        amountEl.textContent = fmt(to);
+        return;
+      }
+      const from = shown;
+      const start = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / 520);
+        shown = from + (to - from) * (1 - Math.pow(1 - t, 3));
+        amountEl.textContent = fmt(shown);
+        if (t < 1) raf = requestAnimationFrame(step);
+        else shown = to;
+      };
+      raf = requestAnimationFrame(step);
+    };
+
+    const update = (animate = true) => {
+      const picked = $$('input:checked', quote);
+      let once = 0;
+      let plan = 0;
+      let add = 0;
+      let from = false;
+      const now = new Set();
+      linesEl.replaceChildren(
+        ...picked.map((el) => {
+          const price = Number(el.dataset.price) || 0;
+          const mo = Number(el.dataset.mo) || 0;
+          once += price;
+          if (el.dataset.kind === 'add') add += mo;
+          else plan = Math.max(plan, mo);
+          if (el.hasAttribute('data-from')) from = true;
+          const li = document.createElement('li');
+          const cost = document.createElement('span');
+          cost.textContent = price ? fmt(price) : mo ? `${fmt(mo)}/mo` : 'advice';
+          li.append(el.value, cost);
+          now.add(el.value);
+          if (animate && !before.has(el.value)) li.className = 'is-new';
+          return li;
+        }),
+      );
+      before = now;
+      const monthly = plan + add;
+      fromEl.hidden = !from;
+      if (animate) countTo(once);
+      else {
+        cancelAnimationFrame(raf);
+        shown = once;
+        amountEl.textContent = fmt(once);
+      }
+      if (animate && !still.matches) {
+        total.classList.toggle('is-bump', false);
+        void total.offsetWidth;
+        total.classList.toggle('is-bump', true);
+      }
+
+      if (!picked.length) {
+        monthlyEl.textContent = monthlyDefault;
+        payEl.textContent = payDefault;
+        out.value = '';
+        return;
+      }
+      monthlyEl.textContent = monthly ? `+ ${fmt(monthly)}/mo hosting & care · cancel any time` : 'No monthly fee';
+      if (!once) payEl.textContent = "We'll recommend the right size on a free call.";
+      else if (once < 300) payEl.textContent = 'Paid once when we start. Fixed price, confirmed on a free call.';
+      else if (once < 499) payEl.textContent = `Pay ${fmt(once / 2)} to start and ${fmt(once / 2)} at launch.`;
+      else payEl.textContent = `Pay 50% now and 50% at launch, or $0 down at about ${fmt(Math.ceil(once / 12))}/mo for 12 months.`;
+      out.value = once || monthly ? `${from ? 'from ' : ''}${fmt(once)} one-time + ${fmt(monthly)}/mo` : '';
+    };
+
+    quote.addEventListener('change', () => update());
+    const quoteForm = quote.closest('form');
+    if (quoteForm) quoteForm.addEventListener('reset', () => requestAnimationFrame(() => update(false)));
+    update(false);
+  }
+
   const form = $('#contact-form');
   if (form) {
     const card = form.closest('.form-card');

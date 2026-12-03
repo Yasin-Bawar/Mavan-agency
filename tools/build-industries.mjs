@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NICHES } from './niches.mjs';
 import { SIGNATURES, TICKERS } from './signatures.mjs';
+import { quoteBlock } from './quote.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = 'https://mavan.app';
@@ -18,7 +19,31 @@ const SITE = 'https://mavan.app';
 const PRICES = { starter: '$250', growth: '$500', custom: '$1,000+', care: '$49/mo' };
 
 // The websites homepage (moved to /websites/ when mavan.app became the service gateway)
-const INDEX = fs.readFileSync(path.join(ROOT, 'websites/index.html'), 'utf8');
+let INDEX = fs.readFileSync(path.join(ROOT, 'websites/index.html'), 'utf8');
+
+// The contact form's live quote builder (tools/quote.mjs). The homepage gets the general options; each industry
+// page swaps in its own. First run: replaces the old "What do you need?" and "Budget" chips with the builder.
+const QUOTE_RE = /<!-- quote:start -->[\s\S]*?<!-- quote:end -->/;
+if (!QUOTE_RE.test(INDEX)) {
+  const cut = (s, start) => {
+    const i = s.indexOf(start);
+    if (i < 0) throw new Error(`Not found in index.html: ${start}`);
+    const j = s.indexOf('</fieldset>', i) + '</fieldset>'.length;
+    return [s.slice(0, i), s.slice(j)];
+  };
+  const [a, b] = cut(INDEX, '<fieldset class="chips">\n              <legend>What do you need?</legend>');
+  INDEX = `${a}<!-- quote:start --><!-- quote:end -->${b}`;
+  const [c, d] = cut(INDEX, '<fieldset class="chips">\n              <legend>Budget</legend>');
+  INDEX = c.replace(/\n\s*$/, '\n') + d.replace(/^\n\s*\n/, '\n');
+}
+{
+  const updated = INDEX.replace(QUOTE_RE, () => quoteBlock());
+  if (updated !== INDEX) {
+    INDEX = updated;
+    fs.writeFileSync(path.join(ROOT, 'websites/index.html'), INDEX);
+    console.log('wrote websites/index.html (quote builder)');
+  }
+}
 
 /* ---------- helpers ---------- */
 const slice = (s, start, end, from = 0) => {
@@ -235,30 +260,8 @@ const contactFor = (n, label) => {
   if (!c.includes(`<option>${n.formType}</option>`)) throw new Error(`Business type option missing in index.html: ${n.formType}`);
   c = c.replace(`<option>${n.formType}</option>`, `<option selected>${n.formType}</option>`);
   c = c.replace('data-endpoint="/api/contact"', `data-endpoint="/api/contact" data-page="${attr(plain(n.short))} landing page"`);
-  if (n.formFeatures) {
-    // Swap the general "What do you need?" chips for a website size and this industry's own options
-    const start = c.indexOf('<fieldset class="chips">\n              <legend>What do you need?</legend>');
-    const end = c.indexOf('</fieldset>', start) + '</fieldset>'.length;
-    if (start < 0) throw new Error('"What do you need?" chips not found in the contact form');
-    const chip = (type, name, label, value) =>
-      `<label class="chip"><input type="${type}" name="${name}" value="${attr(value)}" data-detail="${label}" /><span>${attr(value)}</span></label>`;
-    const sizes = ['1 page', '3 pages', '5 pages', '10 pages', '15 pages', 'Not sure yet'];
-    const extras = ['Logo & branding', 'Google & local SEO', '3D sections'];
-    const chips = `<fieldset class="chips">
-              <legend>Website size</legend>
-              <div class="chip-list">
-                ${sizes.map((s) => chip('radio', 'size', 'Website size', s)).join('\n                ')}
-              </div>
-            </fieldset>
-
-            <fieldset class="chips">
-              <legend>What does your ${n.noun} need?</legend>
-              <div class="chip-list">
-                ${[...n.formFeatures, ...extras].map((f) => chip('checkbox', 'features', 'Features', f)).join('\n                ')}
-              </div>
-            </fieldset>`;
-    c = c.slice(0, start) + chips + c.slice(end);
-  }
+  // This industry's own options and prices in the quote builder
+  if (n.formFeatures) c = c.replace(QUOTE_RE, () => quoteBlock({ noun: plain(n.noun), features: n.formFeatures }));
   if (n.formPlaceholder) {
     c = c.replace(/(<textarea id="f-message"[^>]*placeholder=")[^"]*(")/, `$1${attr(n.formPlaceholder)}$2`);
   }

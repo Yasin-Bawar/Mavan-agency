@@ -978,17 +978,174 @@
           <!-- Sends through api/contact.js (Resend). Clear data-endpoint to fall back to opening the visitor's email app. -->
           <form class="contact-form" id="contact-form" novalidate data-email="hello@mavan.app" data-endpoint="/api/contact">
             <div class="hp" aria-hidden="true"><label for="f-website">Website</label><input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>
-            <fieldset class="chips">
-              <legend>What do you need?</legend>
-              <div class="chip-list">
-                <label class="chip"><input type="checkbox" name="services" value="Website" /><span>Website</span></label>
-                <label class="chip"><input type="checkbox" name="services" value="Booking system" /><span>Booking system</span></label>
-                <label class="chip"><input type="checkbox" name="services" value="Online ordering" /><span>Online ordering</span></label>
-                <label class="chip"><input type="checkbox" name="services" value="Mobile app" /><span>Mobile app</span></label>
-                <label class="chip"><input type="checkbox" name="services" value="Branding & SEO" /><span>Branding &amp; SEO</span></label>
-                <label class="chip"><input type="checkbox" name="services" value="Something else" /><span>Something else</span></label>
+            <!-- quote:start -->
+            <div class="quote" data-quote>
+              <fieldset class="q-step">
+                <legend class="q-head"><span class="q-num">1</span><span><b>Pick a website size</b><small>Custom design, works on every phone, hosting included.</small></span></legend>
+                <div class="q-sizes">
+                <label class="q-size">
+                  <input type="radio" name="size" value="1 page" data-detail="Website size" data-price="99" data-mo="19" data-kind="plan" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <b>1 page</b>
+                    <small>One sharp page with everything</small>
+                    <span class="q-cost">$99<i>then $19/mo</i></span>
+                  </span>
+                </label>
+                <label class="q-size">
+                  <input type="radio" name="size" value="3 pages" data-detail="Website size" data-price="199" data-mo="19" data-kind="plan" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <b>3 pages</b>
+                    <small>Home, services, contact</small>
+                    <span class="q-cost">$199<i>then $19/mo</i></span>
+                  </span>
+                </label>
+                <label class="q-size">
+                  <input type="radio" name="size" value="5 pages" data-detail="Website size" data-price="399" data-mo="19" data-kind="plan" />
+                  <span class="q-card"><em class="q-pick">Our pick</em>
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <b>5 pages</b>
+                    <small>Room for your full story</small>
+                    <span class="q-cost">$399<i>then $19/mo</i></span>
+                  </span>
+                </label>
+                <label class="q-size">
+                  <input type="radio" name="size" value="10 pages" data-detail="Website size" data-price="699" data-mo="29" data-kind="plan" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <b>10 pages</b>
+                    <small>Detailed services &amp; SEO pages</small>
+                    <span class="q-cost">$699<i>then $29/mo</i></span>
+                  </span>
+                </label>
+                <label class="q-size">
+                  <input type="radio" name="size" value="15 pages" data-detail="Website size" data-price="899" data-mo="39" data-kind="plan" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <b>15 pages</b>
+                    <small>Large site, many services</small>
+                    <span class="q-cost">$899<i>then $39/mo</i></span>
+                  </span>
+                </label>
+                <label class="q-size q-size--unsure">
+                  <input type="radio" name="size" value="Not sure yet" data-detail="Website size" data-price="0" data-mo="0" data-kind="plan" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <b>Not sure yet</b>
+                    <small>We'll recommend the right size</small>
+                    <span class="q-cost">Free advice</span>
+                  </span>
+                </label>
+                </div>
+              </fieldset>
+
+              <fieldset class="q-step">
+                <legend class="q-head"><span class="q-num">2</span><span><b>Add what your business needs</b><small>Tap to add or remove. One-time prices unless marked monthly.</small></span></legend>
+                <div class="q-feats">
+                <label class="q-feat">
+                  <input type="checkbox" name="features" value="Online booking" data-detail="Features" data-price="100" data-mo="29" data-kind="plan" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <span class="q-txt"><b>Online booking</b><small>Customers book 24/7, with reminders</small></span>
+                    <span class="q-price"><b>+$100</b><small>$29/mo plan</small></span>
+                  </span>
+                </label>
+                <label class="q-feat">
+                  <input type="checkbox" name="features" value="Online ordering" data-detail="Features" data-price="200" data-mo="39" data-kind="plan" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <span class="q-txt"><b>Online ordering</b><small>Pickup &amp; delivery orders, 0% commission</small></span>
+                    <span class="q-price"><b>+$200</b><small>$39/mo plan</small></span>
+                  </span>
+                </label>
+                <label class="q-feat">
+                  <input type="checkbox" name="features" value="Online store" data-detail="Features" data-price="599" data-mo="39" data-kind="plan" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <span class="q-txt"><b>Online store</b><small>Up to 100 products with card payments</small></span>
+                    <span class="q-price"><b>+$599</b><small>$39/mo plan</small></span>
+                  </span>
+                </label>
+                <label class="q-feat">
+                  <input type="checkbox" name="features" value="Simple app" data-detail="Features" data-price="499" data-mo="29" data-kind="add" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <span class="q-txt"><b>Simple app</b><small>Booking or ordering app, iOS &amp; Android</small></span>
+                    <span class="q-price"><b>+$499</b><small>+ $29/mo</small></span>
+                  </span>
+                </label>
+                <label class="q-feat">
+                  <input type="checkbox" name="features" value="Pro app" data-detail="Features" data-price="999" data-mo="39" data-kind="add" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <span class="q-txt"><b>Pro app</b><small>Accounts, payments, loyalty, push alerts</small></span>
+                    <span class="q-price"><b>+$999</b><small>+ $39/mo</small></span>
+                  </span>
+                </label>
+                <label class="q-feat">
+                  <input type="checkbox" name="features" value="Custom app" data-detail="Features" data-price="1999" data-mo="49" data-kind="add" data-from />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <span class="q-txt"><b>Custom app</b><small>Built from scratch for your idea</small></span>
+                    <span class="q-price"><b>from +$1,999</b><small>+ $49/mo</small></span>
+                  </span>
+                </label>
+                </div>
+              </fieldset>
+
+              <fieldset class="q-step">
+                <legend class="q-head"><span class="q-num">3</span><span><b>Extras</b><small>Optional. Add any time later too.</small></span></legend>
+                <div class="q-feats q-feats--extras">
+                <label class="q-feat">
+                  <input type="checkbox" name="features" value="Logo &amp; branding" data-detail="Features" data-price="199" data-mo="0" data-kind="add" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <span class="q-txt"><b>Logo &amp; branding</b><small>Logo, colours and fonts</small></span>
+                    <span class="q-price"><b>+$199</b></span>
+                  </span>
+                </label>
+                <label class="q-feat">
+                  <input type="checkbox" name="features" value="Google Maps profile" data-detail="Features" data-price="79" data-mo="0" data-kind="add" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <span class="q-txt"><b>Google Maps profile</b><small>Set up and tuned to show on Maps</small></span>
+                    <span class="q-price"><b>+$79</b></span>
+                  </span>
+                </label>
+                <label class="q-feat">
+                  <input type="checkbox" name="features" value="Local SEO" data-detail="Features" data-price="0" data-mo="199" data-kind="add" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <span class="q-txt"><b>Local SEO</b><small>Rank higher in your area, monthly</small></span>
+                    <span class="q-price"><b>$199<i>/mo</i></b></span>
+                  </span>
+                </label>
+                <label class="q-feat">
+                  <input type="checkbox" name="features" value="3D sections" data-detail="Features" data-price="199" data-mo="0" data-kind="add" />
+                  <span class="q-card">
+                    <span class="q-tick"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.9 2.9 6.1-6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    <span class="q-txt"><b>3D sections</b><small>An interactive 3D section, per section</small></span>
+                    <span class="q-price"><b>+$199</b></span>
+                  </span>
+                </label>
+                </div>
+              </fieldset>
+
+              <div class="q-total" data-q-total aria-live="polite">
+                <div class="q-sum">
+                  <span class="q-label">Your estimate · CAD + tax</span>
+                  <span class="q-amount"><span class="q-from" data-q-from hidden>from </span><span data-q-amount>$0</span></span>
+                </div>
+                <div class="q-side">
+                  <span class="q-monthly" data-q-monthly>Pick a size or a feature to see your price</span>
+                  <p class="q-pay" data-q-pay>Fixed price, confirmed on a free call. No obligation.</p>
+                </div>
+                <ul class="q-lines" data-q-lines></ul>
+                <input type="hidden" name="estimate" data-detail="Estimate" data-q-out value="" />
               </div>
-            </fieldset>
+            </div>
+            <!-- quote:end -->
 
             <div class="field-row">
               <div class="field">
@@ -1021,16 +1178,6 @@
                 </select>
               </div>
             </div>
-
-            <fieldset class="chips">
-              <legend>Budget</legend>
-              <div class="chip-list">
-                <label class="chip"><input type="radio" name="budget" value="Starter · $250" /><span>Starter · $250</span></label>
-                <label class="chip"><input type="radio" name="budget" value="Growth · $500" /><span>Growth · $500</span></label>
-                <label class="chip"><input type="radio" name="budget" value="Custom · $1,000+" /><span>Custom · $1,000+</span></label>
-                <label class="chip"><input type="radio" name="budget" value="Not sure yet" /><span>Not sure yet</span></label>
-              </div>
-            </fieldset>
 
             <div class="field">
               <label for="f-message">Tell us about your project</label>
