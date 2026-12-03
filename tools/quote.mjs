@@ -17,8 +17,8 @@ export const SIZES = [
 // profiles, memberships…) plus a simple app for the owner to manage it, so there is nothing else to pick.
 // Industry pages swap in their own version from tools/niches.mjs (formFeatures).
 export const GENERAL = [
-  ['Online booking', 'Customers book 24/7 with reminders and deposits, plus an app to manage your bookings', 400, 29, 'plan'],
-  ['Online ordering', 'Pickup & delivery at 0% commission, plus an app to manage your orders', 500, 39, 'plan'],
+  ['Online booking', 'Customers book 24/7 with reminders and deposits, plus an app to manage your bookings', 100, 29, 'plan'],
+  ['Online ordering', 'Pickup & delivery at 0% commission, plus an app to manage your orders', 200, 39, 'plan'],
   ['Online store', 'Up to 100 products with card payments, plus an app to manage your orders', 800, 39, 'plan'],
 ];
 

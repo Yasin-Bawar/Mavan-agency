@@ -16,7 +16,7 @@ import { quoteBlock } from './quote.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = 'https://mavan.app';
 // Same prices as the homepage pricing section. Change them here and in index.html together.
-const PRICES = { starter: '$99+', growth: '$799', custom: '$499+', care: '$19/mo' };
+const PRICES = { starter: '$99+', growth: '$499+', custom: '$499+', care: '$19/mo' };
 
 // The websites homepage (moved to /websites/ when mavan.app became the service gateway)
 let INDEX = fs.readFileSync(path.join(ROOT, 'websites/index.html'), 'utf8');

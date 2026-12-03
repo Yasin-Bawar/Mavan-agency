@@ -84,7 +84,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Online ordering', 'Pickup & delivery at 0% commission, QR table ordering, reservations, gift cards and catering orders, plus an app to manage your orders', 500, 39, 'plan'],
+      ['Online ordering', 'Pickup & delivery at 0% commission, QR table ordering, reservations, gift cards and catering orders, plus an app to manage your orders', 200, 39, 'plan'],
     ],
     formPlaceholder: "We're a 40-seat café and want customers to order pickup online…",
   },
@@ -170,7 +170,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Online booking', '24/7 booking with reminders, deposits, barber profiles, a walk-in queue and memberships, plus an app to manage your bookings', 400, 29, 'plan'],
+      ['Online booking', '24/7 booking with reminders, deposits, barber profiles, a walk-in queue and memberships, plus an app to manage your bookings', 100, 29, 'plan'],
     ],
     formPlaceholder: "We're a 4-chair barbershop and want customers to book and pay online…",
   },
@@ -256,7 +256,7 @@ export const NICHES = [
     // The one system this business runs on (step 2 of the quote builder in tools/quote.mjs).
     // [name, what's included, one-time price, monthly, 'plan']
     formFeatures: [
-      ['Online booking', 'Booking with deposits, reminders, client notes, a portfolio gallery, gift cards and packages, plus an app to manage your bookings', 400, 29, 'plan'],
+      ['Online booking', 'Booking with deposits, reminders, client notes, a portfolio gallery, gift cards and packages, plus an app to manage your bookings', 100, 29, 'plan'],
     ],
     formPlaceholder: "We're a hair and nail salon with 5 stylists and want online booking with deposits…",
   },
