@@ -344,7 +344,7 @@ const gateway = () => {
               </ul>
             </div>
             <span class="door-foot">
-              <span class="door-note"><b>From $250</b>Fixed price, no surprises</span>
+              <span class="door-note"><b>From $99</b>Fixed price, no surprises</span>
               <span class="door-cta">Explore websites<span class="door-cta-ico">${icon('i-arrow')}</span></span>
             </span>
           </a>

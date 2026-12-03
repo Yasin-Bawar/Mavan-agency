@@ -1285,7 +1285,16 @@
       out.value = once || monthly ? `${from ? 'from ' : ''}${fmt(once)} one-time + ${fmt(monthly)}/mo` : '';
     };
 
-    quote.addEventListener('change', () => update());
+    quote.addEventListener('change', (e) => {
+      // "Pick one" groups (the app step): ticking one unticks the others
+      const t = e.target;
+      if (t.checked && t.hasAttribute('data-one')) {
+        $$(`input[data-one][name="${t.name}"]`, quote).forEach((o) => {
+          if (o !== t) o.checked = false;
+        });
+      }
+      update();
+    });
     const quoteForm = quote.closest('form');
     if (quoteForm) quoteForm.addEventListener('reset', () => requestAnimationFrame(() => update(false)));
     update(false);

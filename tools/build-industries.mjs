@@ -16,7 +16,7 @@ import { quoteBlock } from './quote.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = 'https://mavan.app';
 // Same prices as the homepage pricing section. Change them here and in index.html together.
-const PRICES = { starter: '$250', growth: '$500', custom: '$1,000+', care: '$49/mo' };
+const PRICES = { starter: '$99+', growth: '$499', custom: '$499+', care: '$19/mo' };
 
 // The websites homepage (moved to /websites/ when mavan.app became the service gateway)
 let INDEX = fs.readFileSync(path.join(ROOT, 'websites/index.html'), 'utf8');
@@ -639,11 +639,11 @@ ${nav({ base, links, cta: 'Get a free demo' })}
         <div class="pricing-grid" data-stagger>
           ${planCard('starter', 'Starter', PRICES.starter, `A fast ${n.noun} website to get found and get the phone ringing.`, false, 'Get started')}
           ${planCard('growth', 'Growth', PRICES.growth, `Your website plus the online system your ${n.noun} runs on.`, true, 'Get started')}
-          ${planCard('custom', 'Custom App', PRICES.custom, 'Your own branded iOS &amp; Android app, built around how you work.', false, 'Book a call')}
+          ${planCard('custom', 'Your Own App', PRICES.custom, 'An app your customers download: simple from $499, pro $999, custom from $1,999.', false, 'Book a call')}
         </div>
         <div class="care reveal">
           <span class="care-ico">${icon('i-wrench')}</span>
-          <p><b>Care plans from ${PRICES.care}.</b> Hosting, security, backups, updates and monthly edits. Marketing (ads, social media and SEO) is quoted on your free call.</p>
+          <p><b>Care plans from ${PRICES.care}.</b> Hosting, security, backups, updates and monthly edits. SEO setup is $99, and ads or social media are quoted on your free call.</p>
           <a href="#contact" class="link-arrow">Ask about marketing${icon('i-arrow')}</a>
         </div>
       </div>

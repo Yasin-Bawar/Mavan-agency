@@ -13,20 +13,28 @@ export const SIZES = [
   ['15 pages', 'Large site, many services', 899, 39],
 ];
 
-export const EXTRAS = [
-  ['Logo & branding', 'Logo, colours and fonts', 199, 0],
-  ['Google Maps profile', 'Set up and tuned to show on Maps', 79, 0],
-  ['Local SEO', 'Rank higher in your area, monthly', 0, 199, 'add'],
-  ['3D sections', 'An interactive 3D section, per section', 199, 0],
+// Step 2: the one system a business runs on. It includes everything that system does (deposits, reminders,
+// profiles, memberships…) plus a simple app for the owner to manage it, so there is nothing else to pick.
+// Industry pages swap in their own version from tools/niches.mjs (formFeatures).
+export const GENERAL = [
+  ['Online booking', 'Customers book 24/7 with reminders and deposits, plus an app to manage your bookings', 100, 29, 'plan'],
+  ['Online ordering', 'Pickup & delivery at 0% commission, plus an app to manage your orders', 200, 39, 'plan'],
+  ['Online store', 'Up to 100 products with card payments, plus an app to manage your orders', 599, 39, 'plan'],
 ];
 
-export const GENERAL = [
-  ['Online booking', 'Customers book 24/7, with reminders', 100, 29, 'plan'],
-  ['Online ordering', 'Pickup & delivery orders, 0% commission', 200, 39, 'plan'],
-  ['Online store', 'Up to 100 products with card payments', 599, 39, 'plan'],
-  ['Simple app', 'Booking or ordering app, iOS & Android', 499, 29, 'add'],
-  ['Pro app', 'Accounts, payments, loyalty, push alerts', 999, 39, 'add'],
+// Step 3: an app your customers download (pick one). Not needed to manage bookings or orders: that app is included above.
+export const APPS = [
+  ['Simple app', 'Your customers book or order in your own iOS & Android app', 499, 29, 'add'],
+  ['Pro app', 'Accounts, payments, loyalty and push alerts', 999, 39, 'add'],
   ['Custom app', 'Built from scratch for your idea', 1999, 49, 'add', { from: true }],
+];
+
+// Step 4: one-time extras
+export const EXTRAS = [
+  ['Logo & branding', 'Logo, colours and fonts', 59, 0],
+  ['Google Maps profile', 'Set up and tuned to show on Maps', 79, 0],
+  ['SEO setup', 'Titles, keywords and Google set up to rank locally', 99, 0],
+  ['3D section', 'An interactive 3D section, per section', 199, 0],
 ];
 
 const money = (n) => `$${n.toLocaleString('en-US')}`;
@@ -55,8 +63,8 @@ const sizeTile = ([name, desc, price, mo, , flags = {}]) => `<label class="q-siz
                   </span>
                 </label>`;
 
-const featTile = ([name, desc, price, mo, kind, flags = {}]) => `<label class="q-feat">
-                  <input type="checkbox" name="features" value="${esc(name)}" data-detail="Features" ${dataAttrs(price, mo, kind || 'add', flags)} />
+const featTile = ([name, desc, price, mo, kind, flags = {}], group = 'features', label = 'Features') => `<label class="q-feat">
+                  <input type="checkbox" name="${group}" value="${esc(name)}" data-detail="${label}"${group === 'app' ? ' data-one' : ''} ${dataAttrs(price, mo, kind || 'add', flags)} />
                   <span class="q-card">
                     <span class="q-tick">${check}</span>
                     <span class="q-txt"><b>${esc(name)}</b><small>${esc(desc)}</small></span>
@@ -84,16 +92,23 @@ export const quoteBlock = ({ noun = 'business', features = GENERAL } = {}) => `<
               </fieldset>
 
               <fieldset class="q-step">
-                <legend class="q-head"><span class="q-num">2</span><span><b>Add what your ${esc(noun)} needs</b><small>Tap to add or remove. One-time prices unless marked monthly.</small></span></legend>
-                <div class="q-feats">
-                ${features.map(featTile).join('\n                ')}
+                <legend class="q-head"><span class="q-num">2</span><span><b>Add the system your ${esc(noun)} runs on</b><small>Everything it does is included, plus a simple app to manage it.</small></span></legend>
+                <div class="q-feats${features.length === 1 ? ' q-feats--one' : ''}">
+                ${features.map((f) => featTile(f, 'features', 'System')).join('\n                ')}
                 </div>
               </fieldset>
 
               <fieldset class="q-step">
-                <legend class="q-head"><span class="q-num">3</span><span><b>Extras</b><small>Optional. Add any time later too.</small></span></legend>
+                <legend class="q-head"><span class="q-num">3</span><span><b>Want an app your customers download?</b><small>Optional. Pick one.</small></span></legend>
+                <div class="q-feats">
+                ${APPS.map((f) => featTile(f, 'app', 'App')).join('\n                ')}
+                </div>
+              </fieldset>
+
+              <fieldset class="q-step">
+                <legend class="q-head"><span class="q-num">4</span><span><b>Extras</b><small>Optional. Add any time later too.</small></span></legend>
                 <div class="q-feats q-feats--extras">
-                ${EXTRAS.map(featTile).join('\n                ')}
+                ${EXTRAS.map((f) => featTile(f, 'features', 'Extras')).join('\n                ')}
                 </div>
               </fieldset>
 
