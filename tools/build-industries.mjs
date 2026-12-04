@@ -233,7 +233,6 @@ const footer = (base) => `
           <a href="${base}partners/">Creator Partnerships</a>
           <a href="${base}websites/#work">Example designs</a>
           <a href="${base}websites/#process">Process</a>
-          <a href="${base}websites/#pricing">Pricing</a>
           <a href="${base}websites/#faq">FAQ</a>
           <a href="${base}afg/" hreflang="fa-AF" lang="fa-AF" dir="rtl" data-lang="fa">دری</a>
         </div>
@@ -268,7 +267,7 @@ const contactFor = (n, label) => {
   return c;
 };
 
-const bigCta = (lead, words, sub, pricing = '#pricing') => `
+const bigCta = (lead, words, sub, pricing = '#pricing', pricingLabel = 'See pricing') => `
     <section class="big-cta">
       <div class="container">
         <div class="big-cta-card reveal">
@@ -284,7 +283,7 @@ const bigCta = (lead, words, sub, pricing = '#pricing') => `
             <p>${sub}</p>
             <div class="big-cta-actions">
               <a href="#contact" class="btn btn-dark">Book a free call${arrowBtn}</a>
-              <a href="${pricing}" class="btn btn-ghost btn-ghost--solid">See pricing</a>
+              <a href="${pricing}" class="btn btn-ghost btn-ghost--solid">${pricingLabel}</a>
             </div>
           </div>
         </div>
@@ -782,7 +781,7 @@ ${nav({ base, links: [['#pick', 'Industries'], ['#contact', 'Contact']], cta: 'B
         </div>
       </div>
     </section>
-${bigCta('Let’s get your business fully', ['booked.', 'online.', 'packed.', 'digital.'], 'Free 30-minute strategy call. No pressure, no jargon, just a clear plan.', `${base}websites/#pricing`)}
+${bigCta('Let’s get your business fully', ['booked.', 'online.', 'packed.', 'digital.'], 'Free 30-minute strategy call. No pressure, no jargon, just a clear plan.', `${base}websites/#work`, 'See example designs')}
 
     ${contactFor({ ...fakeNiche, formType: 'Other' }, 1).replace('<h2 class="h2 reveal">Tell us about <em>your business.</em></h2>', '<h2 class="h2 reveal">Tell us about <em>your business.</em></h2>')}
   </main>

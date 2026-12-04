@@ -166,7 +166,6 @@ const footer = (base) => `
           <a href="${base}websites/">Overview</a>
           <a href="${base}websites/#services">Services</a>
           <a href="${base}industries/">Industries</a>
-          <a href="${base}websites/#pricing">Pricing</a>
           <a href="${base}websites/#contact">Start a project</a>
         </div>
         <div class="footer-col">
