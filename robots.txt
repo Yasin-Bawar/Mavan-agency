@@ -1,4 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /partners/admin/
+Disallow: /partners/creators/dashboard/
+Disallow: /partners/creators/login/
 
 Sitemap: https://mavan.app/sitemap.xml

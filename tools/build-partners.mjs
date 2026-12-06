@@ -41,7 +41,13 @@ const EXTRA_ICONS = `
       <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
       <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></symbol>
       <symbol id="i-youtube" viewBox="0 0 24 24"><path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17"/><path d="m10 15 5-3-5-3z"/></symbol>
-      <symbol id="i-tiktok" viewBox="0 0 24 24"><path d="M16 3a5 5 0 0 0 5 5M16 3v11.5a4.5 4.5 0 1 1-4.5-4.5"/></symbol>`;
+      <symbol id="i-tiktok" viewBox="0 0 24 24"><path d="M16 3a5 5 0 0 0 5 5M16 3v11.5a4.5 4.5 0 1 1-4.5-4.5"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+      <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></symbol>
+      <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>`;
 const SPRITE = slice(HOME, '<svg width="0" height="0"', '</svg>').replace('</defs>', `${EXTRA_ICONS}\n    </defs>`);
 const BRAND_SVG = slice(HOME, '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9.5" fill="#0d0d0d"/>', '</svg>');
 const BRAND_SVG_LIGHT = slice(HOME, '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9.5" fill="#fff"/>', '</svg>');
@@ -159,7 +165,8 @@ const footer = (base) => `
           <a href="${base}partners/#how">How it works</a>
           <a href="${base}partners/brands/">For brands</a>
           <a href="${base}partners/creators/">For creators</a>
-          <a href="${base}partners/creators/#apply">Apply as a creator</a>
+          <a href="${base}partners/creators/join/">Creator sign up</a>
+          <a href="${base}partners/creators/login/">Creator log in</a>
         </div>
         <div class="footer-col">
           <h4>Websites &amp; Software</h4>
@@ -366,9 +373,9 @@ const STEPS = {
     ['i-video', 'Content goes live', 'We handle the brief, the agreement and the follow-up until the content is posted, on time.'],
   ],
   creators: [
-    ['i-user', 'Apply once', 'A two-minute form: your platform, your niche and a link to your profile. Free, with no sign-up fee.'],
+    ['i-user', 'Sign up once', 'Create a free account in two minutes: your platform, your niche and a link to your profile.'],
     ['i-hand', 'Get offers that fit', 'We bring you paid deals from brands that suit your audience. You say yes only to the ones you like.'],
-    ['i-wallet', 'Create and get paid', 'Clear brief, agreed terms, agreed price. You make the content; we keep everything moving.'],
+    ['i-wallet', 'Create and get paid', 'Accept offers in your dashboard, send your content link, and follow it all the way to payment.'],
   ],
 };
 // Brand packages: plain words, no prices (quoted per brief)
@@ -522,7 +529,7 @@ const hub = () => {
             <a href="creators/" class="btn btn-ghost btn-ghost--solid">I'm a creator${icon('i-arrow')}</a>
           </div>
           <ul class="p-points reveal">
-            <li>${icon('i-check')}Free for creators to apply</li>
+            <li>${icon('i-check')}Free for creators to join</li>
             <li>${icon('i-check')}No retainers for brands</li>
             <li>${icon('i-check')}One team in the middle</li>
           </ul>
@@ -640,7 +647,7 @@ ${faqSection({
   items: [
     ['Is Creator Partnerships new?', 'Yes. It’s a new service from Mavan, the team behind our websites and apps. We’d rather say that upfront than pretend to have a long client list.'],
     ['How does Mavan make money?', 'We earn a commission on each deal we arrange, only when the deal goes ahead. There are no sign-up fees, memberships or retainers, and we explain the terms before anything is agreed.'],
-    ['Is it free for creators?', 'Yes. Applying is free and you never pay to be matched with a brand.'],
+    ['Is it free for creators?', 'Yes. Signing up is free and you never pay to be matched with a brand.'],
     ['Do creators need a big following?', 'No. Many brands want smaller creators with engaged, local audiences. Good content and real engagement matter more than follower counts.'],
     ['Which platforms do you work with?', 'Instagram, TikTok, YouTube and Facebook, plus others when a deal calls for it.'],
     ['Do brands choose the creators?', 'Always. We shortlist creators who fit and you approve each one before anything is agreed.'],
@@ -652,10 +659,10 @@ ${faqSection({
         <div class="p-cta-card reveal">
           <div class="p-cta-glow" aria-hidden="true"></div>
           <h2>Ready when <em>you are.</em></h2>
-          <p>Brands, tell us what you’re launching. Creators, apply in two minutes.</p>
+          <p>Brands, tell us what you’re launching. Creators, sign up free in two minutes.</p>
           <div class="p-actions">
             <a href="brands/#contact" class="btn btn-accent">Find creators${arrowBtn}</a>
-            <a href="creators/#apply" class="btn btn-light">Apply as a creator${arrowBtn}</a>
+            <a href="creators/join/" class="btn btn-light">Join as a creator${arrowBtn}</a>
           </div>
         </div>
       </div>
@@ -681,7 +688,7 @@ const sidePage = (kind) => {
     : {
         title: 'For creators: get paid brand deals that fit you | Mavan Creator Partnerships',
         description:
-          'Apply once and Mavan brings you paid brand deals that fit your audience. Free to apply, small creators welcome, and you choose every deal.',
+          'Sign up once and Mavan brings paid brand deals that fit your audience to your own dashboard. Free to join, small creators welcome, and you choose every deal.',
         crumb: 'For creators',
       };
 
@@ -704,14 +711,14 @@ const sidePage = (kind) => {
     ],
   });
 
-  const formId = isBrand ? '#contact' : '#apply';
+  const formId = isBrand ? '#contact' : 'join/';
   const navHtml = nav({
     base,
     home: base,
     links: isBrand
       ? [['#benefits', 'Why us'], ['#packages', 'Packages'], ['#how', 'How it works'], ['#faq', 'FAQ'], ['../creators/', 'For creators']]
-      : [['#benefits', 'Why us'], ['#who', 'Who we look for'], ['#how', 'How it works'], ['#faq', 'FAQ'], ['../brands/', 'For brands']],
-    cta: isBrand ? 'Find creators' : 'Apply now',
+      : [['#benefits', 'Why us'], ['#who', 'Who we look for'], ['#how', 'How it works'], ['#faq', 'FAQ'], ['login/', 'Log in']],
+    cta: isBrand ? 'Find creators' : 'Sign up free',
     ctaHref: formId,
     current: 'cp',
   });
@@ -780,16 +787,16 @@ ${[
           <p class="p-lead reveal">${
             isBrand
               ? 'Tell us what you’re promoting and who you want to reach. We bring you creators whose audience fits, you approve every one, and we handle everything in between.'
-              : 'Apply once. We bring you paid brand deals that fit your audience, handle the back-and-forth, and make sure the terms are clear before you start.'
+              : 'Sign up once. Paid brand deals that fit your audience land in your own dashboard, and we email you the moment one arrives.'
           }</p>
           <div class="p-actions reveal">
-            <a href="${formId}" class="btn btn-dark">${isBrand ? 'Find creators' : 'Apply in 2 minutes'}${arrowBtn}</a>
-            <a href="#how" class="btn btn-ghost btn-ghost--solid">How it works</a>
+            <a href="${formId}" class="btn btn-dark">${isBrand ? 'Find creators' : 'Get started free'}${arrowBtn}</a>
+            ${isBrand ? '<a href="#how" class="btn btn-ghost btn-ghost--solid">How it works</a>' : '<a href="login/" class="btn btn-ghost btn-ghost--solid">Log in</a>'}
           </div>
           <ul class="p-points reveal">
             ${(isBrand
               ? ['You approve every creator', 'No retainer or sign-up fee', 'One team handles the details']
-              : ['Free to apply', 'Small creators welcome', 'You choose every deal']
+              : ['Free to join', 'Small creators welcome', 'You choose every deal']
             )
               .map((t) => `<li>${icon('i-check')}${t}</li>`)
               .join('\n            ')}
@@ -809,7 +816,7 @@ ${heroVisual}
         ['i-wallet', 'No retainer', 'Pay for the campaigns you run. No monthly fee to stay on our books.'],
       ]
     : [
-        ['i-gift', 'Free to apply', 'No sign-up fee, ever. We only earn when a deal goes ahead.'],
+        ['i-gift', 'Free to join', 'No sign-up fee, ever. We only earn when a deal goes ahead.'],
         ['i-hand', 'We bring the deals', 'Stop cold-pitching brands. We bring offers to you.'],
         ['i-heart-o', 'Only brands you like', 'Every offer is yours to accept or pass on. No pressure.'],
         ['i-file', 'Clear briefs', 'Know exactly what to make, by when, and what you’ll be paid.'],
@@ -913,7 +920,7 @@ ${PACKAGES.map(
         </div>
         <div class="p-terms reveal">
           <span class="p-terms-ico">${icon('i-shield')}</span>
-          <p><b>${isBrand ? 'No retainers. No sign-up fees.' : 'Free to apply. No sign-up fees.'}</b> ${
+          <p><b>${isBrand ? 'No retainers. No sign-up fees.' : 'Free to join. No sign-up fees.'}</b> ${
             isBrand
               ? 'We earn a commission only when a deal goes ahead, and we explain it upfront on your first call.'
               : 'We earn a commission only when a paid deal goes ahead, and the terms are clear before you agree to anything.'
@@ -983,68 +990,42 @@ ${['Under $500', '$500–$2,000', '$2,000–$5,000', '$5,000+', 'Not sure yet']
             <p class="form-note" data-form-note>We reply within 24 hours. No spam, ever.</p>
           </form>`;
 
-  const creatorForm = `
-          <form class="contact-form" id="contact-form" novalidate data-email="hello@mavan.app" data-endpoint="/api/contact" data-page="partners-creators" data-sent="Thanks for applying! We’ll look at your profile and get in touch when we have a brand that fits.">
-            <div class="hp" aria-hidden="true"><label for="f-website">Website</label><input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>
-            <fieldset class="chips">
-              <legend>Main platform</legend>
-              <div class="chip-list">
-${['Instagram', 'TikTok', 'YouTube', 'Facebook', 'Other']
-  .map((v, k) => `                <label class="chip"><input type="radio" name="platform" value="${v}" data-detail="Main platform"${k ? '' : ' checked'} /><span>${v}</span></label>`)
-  .join('\n')}
-              </div>
-            </fieldset>
-
-            <div class="field-row">
-              <div class="field">
-                <label for="f-name">Your name</label>
-                <input id="f-name" name="name" type="text" autocomplete="name" placeholder="Your name" required />
-              </div>
-              <div class="field">
-                <label for="f-email">Email</label>
-                <input id="f-email" name="email" type="email" autocomplete="email" placeholder="you@email.com" required />
-              </div>
+  const joinSection = `
+    <section class="section p-join" id="apply">
+      <div class="container">
+        <div class="p-join-card reveal">
+          <div class="p-join-glow" aria-hidden="true"></div>
+          <div class="p-join-copy">
+            ${label('04', 'Get started', true)}
+            <h2 class="h2">Your own <em>creator dashboard.</em></h2>
+            <p class="section-sub">Sign up free in two minutes. Brand offers land in your dashboard, and we email you the moment one arrives.</p>
+            <ul class="p-join-points">
+              <li>${icon('i-inbox')}<span><b>Offers in one place</b>Accept or decline in one tap.</span></li>
+              <li>${icon('i-bell')}<span><b>Email alerts</b>New offers, approvals and payments.</span></li>
+              <li>${icon('i-wallet')}<span><b>Track every deal</b>From first post all the way to payment.</span></li>
+            </ul>
+            <div class="p-actions">
+              <a href="join/" class="btn btn-accent">Sign up free${arrowBtn}</a>
+              <a href="login/" class="btn btn-light">Log in${arrowBtn}</a>
             </div>
-
-            <div class="field-row">
-              <div class="field">
-                <label for="f-profile">Profile link or @handle</label>
-                <input id="f-profile" type="text" autocomplete="url" placeholder="@yourhandle" data-detail="Profile link" />
-              </div>
-              <div class="field">
-                <label for="f-niche">Your niche</label>
-                <select id="f-niche" data-detail="Niche">
-                  <option value="">Select one</option>
-${[...NICHES.map(([, t]) => t.replace('&amp;', '&')), 'Other'].map((t) => `                  <option>${t.replace('&', '&amp;')}</option>`).join('\n')}
-                </select>
-              </div>
+            <p class="p-join-note">Free to join. No sign-up fee, ever.</p>
+          </div>
+          <div class="p-join-visual" aria-hidden="true">
+            <div class="jv-window">
+              <div class="jv-top"><span class="jv-dots"><i></i><i></i><i></i></span><span class="jv-tag">Example</span></div>
+              <div class="jv-hero"><small>Good afternoon,</small><b>Your dashboard</b><span class="jv-money"><small>Paid to you</small>$750</span></div>
+              <div class="jv-stats"><span><b>2</b>New offers</span><span><b>1</b>In progress</span><span><b>3</b>Completed</span></div>
+              <div class="jv-offer"><span class="jv-logo">C</span><span><b>Local café</b><small>2 Reels · due in 12 days</small></span><strong>$250</strong></div>
+              <div class="jv-actions"><span>Accept offer</span><span>Decline</span></div>
             </div>
-
-            <fieldset class="chips">
-              <legend>Audience size (main platform)</legend>
-              <div class="chip-list">
-${['Under 5K', '5K–20K', '20K–100K', '100K+']
-  .map((v) => `                <label class="chip"><input type="radio" name="audience" value="${v}" data-detail="Audience size" /><span>${v}</span></label>`)
-  .join('\n')}
-              </div>
-            </fieldset>
-
-            <div class="field">
-              <label for="f-place">Where are you based?</label>
-              <input id="f-place" type="text" autocomplete="address-level2" placeholder="City, country" data-detail="Based in" />
-            </div>
-
-            <div class="field">
-              <label for="f-message">Anything brands should know? <span class="opt">(optional)</span></label>
-              <textarea id="f-message" name="message" rows="3" placeholder="What you post about, brands you've worked with, the kind of deals you'd love…"></textarea>
-            </div>
-
-            <button type="submit" class="btn btn-accent btn-block">Send application${arrowBtn}</button>
-            <p class="form-note" data-form-note>Free to apply. We'll reply by email.</p>
-          </form>`;
+            <div class="jv-mail"><span class="jv-mail-ico">${icon('i-mail')}</span><span><b>New offer from Local café</b><small>Example email alert</small></span></div>
+          </div>
+        </div>
+      </div>
+    </section>`;
 
   const formSection = `
-    <section class="section contact p-form" id="${isBrand ? 'contact' : 'apply'}">
+    <section class="section contact p-form" id="contact">
       <div class="container contact-grid">
         <div class="contact-info">
           ${label('04', isBrand ? 'Get started' : 'Apply')}
@@ -1079,7 +1060,7 @@ ${(isBrand
 
         <div class="form-card reveal">
           <!-- Sends through api/contact.js (Resend); extra answers travel as "details". -->
-${isBrand ? brandForm : creatorForm}
+${brandForm}
 
           <div class="form-success" hidden tabindex="-1">
             <span class="fs-check">${icon('i-check')}</span>
@@ -1101,10 +1082,10 @@ ${isBrand ? brandForm : creatorForm}
         ['Is this a new service?', 'Yes. Creator Partnerships is new at Mavan. We’ll be straightforward about what we can do and keep you updated at every step.'],
       ]
     : [
-        ['Does it cost anything to join?', 'No. Applying is free and you never pay to be matched. We earn a commission only when a paid deal goes ahead, and the terms are clear before you agree to anything.'],
+        ['Does it cost anything to join?', 'No. Signing up is free and you never pay to be matched. We earn a commission only when a paid deal goes ahead, and the terms are clear before you agree to anything.'],
         ['How many followers do I need?', 'There’s no minimum. Brands often want smaller creators with engaged, local audiences. What matters is original content and real engagement.'],
         ['Do I have to accept every offer?', 'No. Every offer is your choice. Accept the ones that fit you and pass on the rest, with no penalty.'],
-        ['What happens after I apply?', 'We review your profile. When a brand fits your audience, we email you with the brief and the offer.'],
+        ['What happens after I sign up?', 'We review your profile, usually within a few days, and email you when you’re approved. When a brand fits your audience, the offer appears in your dashboard and we email you straight away.'],
         ['Who owns the content I make?', 'You do, unless the agreement says otherwise. Any usage rights the brand gets are written into the deal before you start.'],
         ['Is this a new service?', 'Yes. Creator Partnerships is new at Mavan. We’ll be straightforward about what we can offer and when.'],
       ];
@@ -1113,13 +1094,13 @@ ${isBrand ? brandForm : creatorForm}
 ${benefitsSection}
 ${middle}
 ${how}
-${formSection}
+${isBrand ? formSection : joinSection}
 ${faqSection({
   id: isBrand ? 'bfaq' : 'cfaq',
   n: '05',
   title: isBrand ? 'Questions from <em>brands.</em>' : 'Questions from <em>creators.</em>',
-  sub: isBrand ? 'What companies usually ask before a first campaign.' : 'What creators usually ask before applying.',
-  askHref: formId,
+  sub: isBrand ? 'What companies usually ask before a first campaign.' : 'What creators usually ask before signing up.',
+  askHref: isBrand ? formId : 'mailto:hello@mavan.app',
   items: faqItems,
 })}
 
@@ -1128,9 +1109,9 @@ ${faqSection({
         <div class="p-cta-card reveal">
           <div class="p-cta-glow" aria-hidden="true"></div>
           <h2>${isBrand ? 'Let’s find your <em>creators.</em>' : 'Your next deal <em>starts here.</em>'}</h2>
-          <p>${isBrand ? 'Tell us what you’re promoting. We’ll come back with ideas and the kind of creators who fit.' : 'Apply once. We’ll be in touch when a brand fits your audience.'}</p>
+          <p>${isBrand ? 'Tell us what you’re promoting. We’ll come back with ideas and the kind of creators who fit.' : 'Create your free account. We’ll email you when a brand fits your audience.'}</p>
           <div class="p-actions">
-            <a href="${formId}" class="btn btn-accent">${isBrand ? 'Find creators' : 'Apply now'}${arrowBtn}</a>
+            <a href="${formId}" class="btn btn-accent">${isBrand ? 'Find creators' : 'Sign up free'}${arrowBtn}</a>
             <a href="${isBrand ? '../creators/' : '../brands/'}" class="btn btn-light">${isBrand ? 'I’m a creator' : 'I’m a brand'}${arrowBtn}</a>
           </div>
         </div>
@@ -1138,6 +1119,334 @@ ${faqSection({
     </section>`;
 
   return page({ headHtml, navHtml, main, base, bodyClass: `pt pt--${kind}` });
+};
+
+/* =====================================================================
+   4. Creator accounts: sign up, log in, dashboard, admin
+   Plain HTML shells. assets/js/app-core.js + the page script do the rest,
+   talking to Supabase (supabase/creators.sql) with the public key from /api/config.
+   ===================================================================== */
+const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js';
+
+const appHead = ({ title, description, url, base, script, index = false }) => `<!doctype html>
+<html lang="en" data-base="${base}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${attr(title)}</title>
+  <meta name="description" content="${attr(description)}" />
+  <meta name="theme-color" content="#faf7f4" />
+  <meta name="color-scheme" content="light" />
+  <meta name="robots" content="${index ? 'index, follow' : 'noindex, nofollow'}" />
+  <link rel="icon" href="${base}assets/img/favicon.svg" type="image/svg+xml" />${index ? `\n  <link rel="canonical" href="${url}" />\n  <meta property="og:type" content="website" />\n  <meta property="og:url" content="${url}" />\n  <meta property="og:title" content="${attr(title)}" />\n  <meta property="og:description" content="${attr(description)}" />\n  <meta property="og:image" content="${SITE}/assets/img/og-image.png" />` : ''}
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Inter+Tight:wght@400;500;600;700&amp;family=Instrument+Serif:ital@0;1&amp;display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="${base}assets/css/styles.css" />
+  <link rel="stylesheet" href="${base}assets/css/app.css" />
+
+  <script src="${SUPABASE_JS}" defer></script>
+  <script src="${base}assets/js/app-core.js" defer></script>
+  <script src="${base}assets/js/${script}" defer></script>
+  <script defer src="https://cdn.vercel-insights.com/v1/script.js"></script>
+</head>`;
+
+const aBrand = (href, light = false) =>
+  `<a class="a-brand" href="${href}" aria-label="Mavan"><span class="brand-mark">${light ? BRAND_SVG_LIGHT : BRAND_SVG}</span>mavan</a>`;
+
+const authSide = (base, headline, points) => `
+  <aside class="auth-side">
+    ${aBrand(`${base}partners/creators/`, true)}
+    <div class="auth-side-body">
+      <span class="auth-eyebrow"><i></i>Mavan for creators</span>
+      <h1>${headline}</h1>
+      <ul class="auth-points">
+        ${points.map(([ico, b, t]) => `<li>${icon(ico)}<span><b>${b}</b>${t}</span></li>`).join('\n        ')}
+      </ul>
+      <div class="auth-preview" aria-hidden="true">
+        <div class="auth-preview-top"><span class="auth-preview-ico">${icon('i-bell')}</span>New offer<em>Example</em></div>
+        <div class="auth-preview-row"><span class="logo">C</span><span><b>Local café</b><small>2 Reels · due in 2 weeks</small></span><strong>$250</strong></div>
+        <div class="auth-preview-actions"><span>Accept</span><span>Decline</span></div>
+      </div>
+    </div>
+    <p class="auth-side-foot">© <span data-year>2026</span> Mavan · Creator Partnerships</p>
+  </aside>`;
+
+const chipRadios = (name, values, required = false) =>
+  `<div class="chip-list">
+              ${values.map((v, k) => `<label class="chip"><input type="radio" name="${name}" value="${v}"${required && !k ? ' required' : ''} /><span>${v}</span></label>`).join('\n              ')}
+            </div>`;
+
+const appShellEnd = `
+  <dialog class="modal" id="modal" aria-labelledby="modal-title"></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>`;
+
+const joinPage = () => {
+  const base = '../../../';
+  const url = `${SITE}/partners/creators/join/`;
+  return `${appHead({
+    title: 'Join as a creator | Mavan Creator Partnerships',
+    description: 'Create your free Mavan creator account. Get paid brand offers in your dashboard and an email the moment one arrives.',
+    url,
+    base,
+    script: 'creator-app.js',
+    index: true,
+  })}
+<body class="auth" data-app="join">
+  ${SPRITE}
+<main id="main" class="auth-wrap">
+${authSide(base, 'Paid brand deals, <em>without the chasing.</em>', [
+  ['i-gift', 'Free to join', 'No sign-up fee, ever. We only earn when a deal goes ahead.'],
+  ['i-inbox', 'Offers come to you', 'See brand offers in your dashboard, with an email the moment one arrives.'],
+  ['i-heart-o', 'You choose', 'Accept the deals you like and pass on the rest.'],
+])}
+  <section class="auth-main">
+    <div class="auth-top">
+      ${aBrand(`${base}partners/creators/`)}
+      <a class="auth-back" href="${base}partners/creators/">${icon('i-chev-l')}For creators</a>
+      <span class="auth-top-link">Have an account? <a href="../login/">Log in</a></span>
+    </div>
+
+    <div class="auth-card">
+      <div data-step="form">
+        <h2>Create your creator account</h2>
+        <p class="auth-sub">Free, and it takes about two minutes.</p>
+
+        <form class="auth-form" id="join-form" novalidate>
+          <div class="hp" aria-hidden="true"><label for="j-website">Website</label><input id="j-website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>
+
+          <div class="auth-group">
+            <p class="auth-group-title"><b>1</b>Your account</p>
+            <div class="field">
+              <label for="j-name">Full name</label>
+              <input id="j-name" name="full_name" type="text" autocomplete="name" maxlength="120" placeholder="Your name" required />
+            </div>
+            <div class="field">
+              <label for="j-email">Email</label>
+              <input id="j-email" name="email" type="email" autocomplete="email" maxlength="200" placeholder="you@email.com" required />
+            </div>
+            <div class="field" data-account>
+              <label for="j-pass">Password</label>
+              <div class="a-pass">
+                <input id="j-pass" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="At least 8 characters" required />
+                <button type="button" data-eye aria-label="Show password">${icon('i-eye')}</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="auth-group">
+            <p class="auth-group-title"><b>2</b>About your content</p>
+            <fieldset class="chips">
+              <legend>Main platform</legend>
+              ${chipRadios('platform', ['Instagram', 'TikTok', 'YouTube', 'Facebook', 'Other'], true)}
+            </fieldset>
+            <div class="field">
+              <label for="j-link">Link to your profile</label>
+              <input id="j-link" name="profile_url" type="url" inputmode="url" maxlength="300" placeholder="https://instagram.com/yourname" required />
+            </div>
+            <fieldset class="chips">
+              <legend>Audience size</legend>
+              ${chipRadios('audience', ['Under 5K', '5K–20K', '20K–100K', '100K+'], true)}
+            </fieldset>
+            <div class="field-row">
+              <div class="field">
+                <label for="j-niche">Your niche</label>
+                <select id="j-niche" name="niche" required>
+                  <option value="">Choose one</option>
+                  ${[...NICHES.map(([, t]) => t), 'Other'].map((t) => `<option>${t}</option>`).join('\n                  ')}
+                </select>
+              </div>
+              <div class="field">
+                <label for="j-city">Where are you based?</label>
+                <input id="j-city" name="city" type="text" maxlength="80" placeholder="City, country" required />
+              </div>
+            </div>
+          </div>
+
+          <label class="a-check"><input type="checkbox" name="agree" required /><span>I agree that Mavan can email me about my account and brand offers. I can turn alerts off any time.</span></label>
+
+          <div class="a-msg a-msg--bad" data-error role="alert" hidden></div>
+          <button class="a-btn a-btn--accent a-btn--block" type="submit">Create my account${icon('i-arrow')}</button>
+          <p class="auth-alt">Already have an account? <a href="../login/">Log in</a></p>
+        </form>
+      </div>
+
+      <div class="auth-done" data-step="done" hidden>
+        <span class="auth-done-ico">${icon('i-mail')}</span>
+        <h3>Check your email</h3>
+        <p>We sent a link to <b data-email></b>. Tap it to confirm your account and open your dashboard.</p>
+        <p class="auth-sub">No email after a few minutes? Check your spam folder, or <button type="button" class="auth-link" data-resend>send it again</button>.</p>
+      </div>
+
+      <div class="auth-done" data-step="applied" hidden>
+        <span class="auth-done-ico">${icon('i-check')}</span>
+        <h3>Thanks, you’re on the list</h3>
+        <p>Creator dashboards are opening very soon. We’ll email you a link to yours as soon as it’s ready.</p>
+        <a class="a-btn a-btn--dark" href="${base}partners/creators/">Back to Mavan${icon('i-arrow')}</a>
+      </div>
+    </div>
+  </section>
+</main>${appShellEnd}
+</body>
+</html>
+`;
+};
+
+const loginPage = () => {
+  const base = '../../../';
+  return `${appHead({
+    title: 'Log in | Mavan creators',
+    description: 'Log in to your Mavan creator dashboard.',
+    url: `${SITE}/partners/creators/login/`,
+    base,
+    script: 'creator-app.js',
+  })}
+<body class="auth" data-app="login">
+  ${SPRITE}
+<main id="main" class="auth-wrap">
+${authSide(base, 'Welcome back. <em>Your offers are waiting.</em>', [
+  ['i-inbox', 'New offers', 'Accept or decline brand offers in one tap.'],
+  ['i-briefcase', 'Your work', 'Send your content link and follow every deal to payment.'],
+  ['i-wallet', 'Earnings', 'See what’s paid and what’s on its way.'],
+])}
+  <section class="auth-main">
+    <div class="auth-top">
+      ${aBrand(`${base}partners/creators/`)}
+      <a class="auth-back" href="${base}partners/creators/">${icon('i-chev-l')}For creators</a>
+      <span class="auth-top-link">New here? <a href="../join/">Create an account</a></span>
+    </div>
+
+    <div class="auth-card">
+      <div data-step="login">
+        <h2>Log in</h2>
+        <p class="auth-sub">Welcome back. Log in to see your offers and work.</p>
+        <form class="auth-form" id="login-form" novalidate>
+          <div class="field">
+            <label for="l-email">Email</label>
+            <input id="l-email" name="email" type="email" autocomplete="email" placeholder="you@email.com" required />
+          </div>
+          <div class="field">
+            <div class="auth-row"><label for="l-pass">Password</label><a href="#forgot" data-go="forgot">Forgot password?</a></div>
+            <div class="a-pass" style="margin-top:10px">
+              <input id="l-pass" name="password" type="password" autocomplete="current-password" required />
+              <button type="button" data-eye aria-label="Show password">${icon('i-eye')}</button>
+            </div>
+          </div>
+          <div class="a-msg a-msg--bad" data-error role="alert" hidden></div>
+          <button class="a-btn a-btn--dark a-btn--block" type="submit">Log in${icon('i-arrow')}</button>
+          <p class="auth-alt">New here? <a href="../join/">Create a free account</a></p>
+        </form>
+      </div>
+
+      <div data-step="forgot" hidden>
+        <h2>Reset your password</h2>
+        <p class="auth-sub">Enter your email and we’ll send you a link to set a new password.</p>
+        <form class="auth-form" id="forgot-form" novalidate>
+          <div class="field">
+            <label for="f-email">Email</label>
+            <input id="f-email" name="email" type="email" autocomplete="email" placeholder="you@email.com" required />
+          </div>
+          <div class="a-msg a-msg--bad" data-error role="alert" hidden></div>
+          <div class="a-msg a-msg--ok" data-ok role="status" hidden></div>
+          <button class="a-btn a-btn--dark a-btn--block" type="submit">Send reset link${icon('i-arrow')}</button>
+          <p class="auth-alt"><a href="#" data-go="login">Back to log in</a></p>
+        </form>
+      </div>
+
+      <div data-step="reset" hidden>
+        <h2>Set a new password</h2>
+        <p class="auth-sub">Choose a new password for your account.</p>
+        <form class="auth-form" id="reset-form" novalidate>
+          <div class="field">
+            <label for="r-pass">New password</label>
+            <div class="a-pass">
+              <input id="r-pass" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="At least 8 characters" required />
+              <button type="button" data-eye aria-label="Show password">${icon('i-eye')}</button>
+            </div>
+          </div>
+          <div class="a-msg a-msg--bad" data-error role="alert" hidden></div>
+          <button class="a-btn a-btn--accent a-btn--block" type="submit">Save and open dashboard${icon('i-arrow')}</button>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>${appShellEnd}
+</body>
+</html>
+`;
+};
+
+const appNav = (items) =>
+  items
+    .map(([view, ico, text, count]) => `<a href="#${view}" data-view="${view}">${icon(ico)}<span>${text}</span>${count ? `<span class="count" data-count="${view}" hidden></span>` : ''}</a>`)
+    .join('\n        ');
+
+const appPage = ({ kind }) => {
+  const isAdmin = kind === 'admin';
+  const base = isAdmin ? '../../' : '../../../';
+  const items = isAdmin
+    ? [['creators', 'i-users', 'Creators', true], ['deals', 'i-briefcase', 'Offers', false], ['posts', 'i-megaphone', 'Opportunities', false]]
+    : [
+        ['overview', 'i-grid', 'Overview', false],
+        ['offers', 'i-inbox', 'Offers', true],
+        ['work', 'i-briefcase', 'My work', true],
+        ['opportunities', 'i-sparkle', 'Opportunities', true],
+        ['earnings', 'i-wallet', 'Earnings', false],
+        ['profile', 'i-user', 'Profile', false],
+        ['settings', 'i-gear', 'Settings', false],
+      ];
+  return `${appHead({
+    title: isAdmin ? 'Admin | Mavan Creator Partnerships' : 'Dashboard | Mavan creators',
+    description: isAdmin ? 'Mavan team admin.' : 'Your Mavan creator dashboard.',
+    url: `${SITE}/partners/${isAdmin ? 'admin' : 'creators/dashboard'}/`,
+    base,
+    script: isAdmin ? 'admin-app.js' : 'creator-app.js',
+  })}
+<body class="app-body" data-app="${isAdmin ? 'admin' : 'dashboard'}">
+  ${SPRITE}
+  <div class="app-boot" id="boot"><div><span class="a-spin"></span>Loading your ${isAdmin ? 'admin' : 'dashboard'}…</div></div>
+  <div class="gate" id="gate" hidden></div>
+
+  <div class="app" id="app" hidden>
+    <aside class="app-side">
+      ${aBrand(isAdmin ? `${base}partners/` : `${base}partners/creators/`)}
+      <span class="app-side-tag">${isAdmin ? 'Team admin' : 'Creator dashboard'}</span>
+      <nav class="app-nav" aria-label="Dashboard">
+        ${appNav(items)}
+      </nav>
+      <div class="app-side-help">
+        <b>${isAdmin ? 'Alerts' : 'Need help?'}</b>
+        ${isAdmin ? 'Creators get an email for every new offer, approval and payment.' : 'Questions about an offer or a payment? A real person replies.'}
+        ${isAdmin ? '' : `<a href="mailto:hello@mavan.app">${icon('i-mail')}hello@mavan.app</a>`}
+      </div>
+      <div class="app-me">
+        <span class="app-ava" data-me-initial>M</span>
+        <span class="app-me-info"><b data-me-name></b><small data-me-email></small></span>
+        <button type="button" data-logout aria-label="Log out" title="Log out">${icon('i-logout')}</button>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="app-top">
+        ${aBrand(isAdmin ? `${base}partners/` : `${base}partners/creators/`)}
+        <h1 class="app-title" id="view-title"></h1>
+        <div class="app-top-actions">
+          ${isAdmin ? '' : `<a class="a-btn a-btn--ghost a-btn--sm" href="mailto:hello@mavan.app">${icon('i-mail')}<span>Email us</span></a>`}
+          <button type="button" class="a-btn a-btn--soft a-btn--sm" data-logout>${icon('i-logout')}<span>Log out</span></button>
+        </div>
+      </header>
+      <nav class="app-tabs" aria-label="Sections">
+        ${appNav(items)}
+      </nav>
+      <h1 class="app-title app-mobile-title" id="view-title-m"></h1>
+      <div class="app-view" id="view" tabindex="-1"></div>
+    </div>
+  </div>
+${appShellEnd}
+</body>
+</html>
+`;
 };
 
 /* ---------- write ---------- */
@@ -1152,3 +1461,7 @@ write('index.html', gateway());
 write('partners/index.html', hub());
 write('partners/brands/index.html', sidePage('brands'));
 write('partners/creators/index.html', sidePage('creators'));
+write('partners/creators/join/index.html', joinPage());
+write('partners/creators/login/index.html', loginPage());
+write('partners/creators/dashboard/index.html', appPage({ kind: 'creator' }));
+write('partners/admin/index.html', appPage({ kind: 'admin' }));

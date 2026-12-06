@@ -811,6 +811,7 @@ const urls = [
   [`${SITE}/partners/`, '0.9'],
   [`${SITE}/partners/brands/`, '0.8'],
   [`${SITE}/partners/creators/`, '0.8'],
+  [`${SITE}/partners/creators/join/`, '0.7'],
   [`${SITE}/afg/`, '0.7'],
 ];
 write(
