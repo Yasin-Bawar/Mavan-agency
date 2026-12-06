@@ -65,8 +65,22 @@
       return gate('Couldn’t load', esc(friendly(err)));
     }
     if (!P.brands || !P.brands.length) {
-      return gate('No videos for this email', `<b>${esc(user.email)}</b> isn’t on a brand’s reviewer list yet. Ask your Mavan contact to add it, or log in with the email they invited.`,
-        '<p><button class="auth-link" type="button" data-logout>Log out</button></p>');
+      // Reviewers must open this page from an email link. Someone logged in another way
+      // (e.g. a creator password) gets the option to send a link to this address.
+      const g = gate('Sign in with your email link', `You’re logged in as <b>${esc(user.email)}</b>. To see your brand’s videos, open the one-time link we email you. If this isn’t the address Mavan invited, log out and use that one.`,
+        `<button class="a-btn a-btn--dark" type="button" data-relink>Email me a sign-in link</button><div class="a-msg a-msg--bad" data-error role="alert" hidden style="margin-top:14px;text-align:left"></div><p><button class="auth-link" type="button" data-logout>Log out</button></p>`);
+      $('[data-relink]', g).addEventListener('click', async (e) => {
+        busy(e.currentTarget, true);
+        await sb.auth.signOut();
+        const { error } = await sb.auth.signInWithOtp({ email: user.email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false } });
+        if (error) {
+          busy(e.currentTarget, false);
+          return showError($('[data-error]', g), friendly(error));
+        }
+        gate('Check your email', `If <b>${esc(user.email)}</b> is on a brand’s reviewer list, a sign-in link is on its way. Open it on this device.`,
+          '<p><button class="auth-link" type="button" onclick="location.reload()">Use a different email</button></p>');
+      });
+      return;
     }
 
     boot.hidden = true;

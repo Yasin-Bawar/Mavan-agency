@@ -277,15 +277,29 @@ returns text language sql stable security definer set search_path = '' as $$
   select status from public.creators where id = auth.uid();
 $$;
 
--- Brands this login may review videos for: its confirmed email is on the brand's list
+-- Brands this login may review videos for: its email is on the brand's list AND this
+-- session was opened from a link sent to that inbox (one-time link or confirmation).
+-- Creator sign-ups skip email confirmation, so a password login alone doesn't prove
+-- someone owns the address; without this check anyone could sign up with a brand
+-- reviewer's email and watch that brand's videos.
+create or replace function private.email_link_session()
+returns boolean language sql stable set search_path = '' as $$
+  select exists (
+    select 1 from jsonb_array_elements(
+      case when jsonb_typeof(auth.jwt() -> 'amr') = 'array' then auth.jwt() -> 'amr' else '[]'::jsonb end) a
+    where a ->> 'method' in ('otp', 'magiclink', 'email/signup')
+  );
+$$;
+
 create or replace function private.reviewer_brand_ids()
 returns setof uuid language sql stable security definer set search_path = '' as $$
   select b.id from public.brands b
-  where exists (
-    select 1 from auth.users u
-    where u.id = auth.uid() and u.email_confirmed_at is not null
-      and lower(u.email) = any (b.review_emails)
-  );
+  where private.email_link_session()
+    and exists (
+      select 1 from auth.users u
+      where u.id = auth.uid() and u.email_confirmed_at is not null
+        and lower(u.email) = any (b.review_emails)
+    );
 $$;
 
 create or replace function public.is_brand_reviewer()
@@ -1258,7 +1272,11 @@ create policy "interests: remove own" on public.interests
 --    in Storage > Settings. Creators can always send a link instead
 --    (Google Drive, Dropbox, WeTransfer).
 --
--- 4. (Optional) Send team alerts to a different inbox:
+-- 4. Creators log straight in after signing up: in Authentication > Sign In / Providers
+--    > Email, turn OFF "Confirm email". Brand reviewers still sign in with a one-time
+--    email link, and only those links open the brand review page.
+--
+-- 5. (Optional) Send team alerts to a different inbox:
 --
 --      update private.settings set value = 'you@example.com' where key = 'admin_email';
 -- =====================================================================
