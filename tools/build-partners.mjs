@@ -305,72 +305,34 @@ const gateway = () => {
         <div class="gw-head">
           <span class="p-eyebrow reveal"><span class="pulse-dot" aria-hidden="true"></span>Two services · one team</span>
           <h1 class="gw-title reveal">How can we help you <em>grow?</em></h1>
-          <p class="gw-sub reveal">Pick the one that fits. Build the website and software your business runs on, or partner with creators who bring your brand to their audience.</p>
+          <p class="gw-sub reveal">Pick the one that fits you.</p>
         </div>
 
         <div class="doors" data-stagger>
           <a class="door door--web reveal" href="websites/">
-            <span class="door-stage" aria-hidden="true">
-              <span class="dw-laptop">
-                <span class="dw-screen">
-                  <span class="dw-bar"><i></i><i></i><i></i><span class="dw-url">${icon('i-lock')}bellanapoli.com</span></span>
-                  <span class="dw-site">
-                    <span class="dw-nav"><b>${icon('i-utensils')}Bella Napoli</b><span>Menu</span><span>About</span><span class="dw-pill">Reserve</span></span>
-                    ${img(base, 'napoli-pizza', 600, 600, 'dw-photo', true)}
-                    <span class="dw-copy"><small>Concept</small><b>Wood-fired pizza,<br>booked in seconds.</b></span>
-                  </span>
-                </span>
-                <span class="dw-base"></span>
-              </span>
-              <span class="dw-phone">
-                <span class="dw-notch"></span>
-                <span class="dw-leaf">${icon('i-utensils')}</span>
-                <b>Book a table</b>
-                <span class="dw-row">${icon('i-calendar')}Fri, 7:00 PM<i>${icon('i-chev-d')}</i></span>
-                <span class="dw-row">${icon('i-users')}2 guests<i>${icon('i-chev-d')}</i></span>
-                <span class="dw-btn">Reserve</span>
-              </span>
-              <span class="door-chip door-chip--a">${icon('i-check')}Booking confirmed</span>
+            <span class="door-pic" aria-hidden="true">
+              ${img(base, 'napoli-pizza', 600, 600, '', true)}
+              <span class="door-pic-ico">${icon('i-calendar')}</span>
             </span>
-            <div class="door-body">
-              <span class="door-meta"><span class="door-num">01</span>For local businesses</span>
+            <span class="door-body">
+              <span class="door-meta">Local businesses</span>
               <h2 class="door-title">Websites &amp; Software</h2>
-              <p class="door-text">Websites, online booking, ordering systems and apps for restaurants, salons, clinics and local businesses.</p>
-              <ul class="door-list">
-                <li>${icon('i-check')}Custom websites that bring in customers</li>
-                <li>${icon('i-check')}Online booking and ordering</li>
-                <li>${icon('i-check')}Apps and custom software</li>
-              </ul>
-            </div>
-            <span class="door-foot">
-              <span class="door-note"><b>From $99</b>Fixed price, no surprises</span>
-              <span class="door-cta">Explore websites<span class="door-cta-ico">${icon('i-arrow')}</span></span>
+              <span class="door-text">Websites, online booking, ordering and apps.</span>
             </span>
+            <span class="door-go" aria-hidden="true">${icon('i-arrow')}</span>
           </a>
 
           <a class="door door--cp reveal" href="partners/">
-            <span class="door-stage" aria-hidden="true">
-              <span class="dc-orbit"></span>
-              <span class="dc-fan">
-                ${[CLIPS[0], CLIPS[2], CLIPS[3]].map((c, k) => clip(base, c, k)).join('\n                ')}
-              </span>
-              <span class="door-chip door-chip--b">${icon('i-megaphone')}Brand brief</span>
-              <span class="door-chip door-chip--c"><span class="dc-pair"><span class="dc-sq">${icon('i-store')}</span>${avatar('C', 0, 22)}</span>Matched</span>
+            <span class="door-pic" aria-hidden="true">
+              ${img(base, 'gym-hiit', 480, 480, '', true)}
+              <span class="door-pic-ico">${icon('i-play')}</span>
             </span>
-            <div class="door-body">
-              <span class="door-meta"><span class="door-num">02</span>For brands &amp; creators<span class="door-new">New</span></span>
+            <span class="door-body">
+              <span class="door-meta">Brands &amp; creators<span class="door-new">New</span></span>
               <h2 class="door-title">Creator Partnerships</h2>
-              <p class="door-text">We connect brands with content creators, and creators with paid brand deals. We handle the match and the details.</p>
-              <ul class="door-list">
-                <li>${icon('i-check')}Brands: creators who fit your audience</li>
-                <li>${icon('i-check')}Creators: paid deals from brands you like</li>
-                <li>${icon('i-check')}We handle the brief and the follow-up</li>
-              </ul>
-            </div>
-            <span class="door-foot">
-              <span class="door-note"><b>No sign-up fees</b>We earn only when a deal goes ahead</span>
-              <span class="door-cta">Explore partnerships<span class="door-cta-ico">${icon('i-arrow')}</span></span>
+              <span class="door-text">We match brands with creators for paid deals.</span>
             </span>
+            <span class="door-go" aria-hidden="true">${icon('i-arrow')}</span>
           </a>
         </div>
       </div>
@@ -409,6 +371,13 @@ const STEPS = {
     ['i-wallet', 'Create and get paid', 'Clear brief, agreed terms, agreed price. You make the content; we keep everything moving.'],
   ],
 };
+// Brand packages: plain words, no prices (quoted per brief)
+const PACKAGES = [
+  ['Starter', 'i-user', 'Try one creator', 'testing creator marketing for the first time.', ['1 creator who fits your audience', '1 post or short video', 'Brief and follow-up handled for you'], false],
+  ['Launch', 'i-rocket', 'A wave of posts', 'openings, new products and events.', ['3 to 5 creators', 'Posts go live in the same week', 'One schedule, managed by us'], true],
+  ['Monthly', 'i-repeat', 'Ongoing ambassadors', 'steady growth month after month.', ['The same creators every month', 'New content each month', 'A short monthly update on results'], false],
+];
+
 const steps = (list) =>
   `<ol class="p-steps">${list
     .map(
@@ -740,7 +709,7 @@ const sidePage = (kind) => {
     base,
     home: base,
     links: isBrand
-      ? [['#benefits', 'Why us'], ['#campaigns', 'Campaigns'], ['#how', 'How it works'], ['#faq', 'FAQ'], ['../creators/', 'For creators']]
+      ? [['#benefits', 'Why us'], ['#packages', 'Packages'], ['#how', 'How it works'], ['#faq', 'FAQ'], ['../creators/', 'For creators']]
       : [['#benefits', 'Why us'], ['#who', 'Who we look for'], ['#how', 'How it works'], ['#faq', 'FAQ'], ['../brands/', 'For brands']],
     cta: isBrand ? 'Find creators' : 'Apply now',
     ctaHref: formId,
@@ -878,34 +847,31 @@ ${benefits
 
   const middle = isBrand
     ? `
-    <section class="section p-dark" id="campaigns">
-      <div class="p-dark-glow" aria-hidden="true"></div>
+    <section class="section p-packs" id="packages">
       <div class="container">
-        <div class="section-head">
-          <div>
-            ${label('02', 'Campaigns', true)}
-            <h2 class="h2 reveal">What creators <em>can make for you.</em></h2>
-          </div>
-          <p class="section-sub reveal">Start small with one creator, or run a launch with several. We’ll suggest what fits your goal and budget.</p>
+        <div class="section-head section-head--center">
+          ${label('02', 'Packages')}
+          <h2 class="h2 reveal">Three simple ways <em>to start.</em></h2>
+          <p class="section-sub reveal">Pick one, or tell us your goal and we’ll suggest one. You agree the price before anything starts.</p>
         </div>
-        <div class="p-grid" data-stagger>
-${[
-  ['i-star', 'Product reviews', 'Honest first impressions from creators your customers trust.'],
-  ['i-video', 'Short videos for ads', 'Creator-style videos you can run as ads, with usage agreed upfront.'],
-  ['i-rocket', 'Launches &amp; news', 'A wave of posts when you open, launch or announce something new.'],
-  ['i-pin', 'Store &amp; event visits', 'Local creators visit, film and send their followers your way.'],
-  ['i-gift', 'Giveaways', 'Grow your following with a giveaway run with the right creator.'],
-  ['i-repeat', 'Ongoing ambassadors', 'The same creators month after month, so their audience gets to know you.'],
-]
-  .map(
-    ([ico, t, d]) => `          <div class="p-feature reveal">
-            <span class="p-feature-ico">${icon(ico)}</span>
-            <h3>${t}</h3>
-            <p>${d}</p>
-          </div>`
-  )
-  .join('\n')}
+        <div class="packs" data-stagger>
+${PACKAGES.map(
+  ([name, ico, title, best, items, feat]) => `          <article class="pack${feat ? ' pack--feat' : ''} reveal">
+            <div class="pack-top">
+              <span class="pack-ico">${icon(ico)}</span>
+              <span class="pack-name">${name}</span>
+              ${feat ? '<span class="pack-flag">Good for launches</span>' : ''}
+            </div>
+            <h3 class="pack-title">${title}</h3>
+            <p class="pack-best"><b>Best for:</b> ${best}</p>
+            <ul class="pack-list">
+              ${items.map((t) => `<li>${icon('i-check')}${t}</li>`).join('\n              ')}
+            </ul>
+            <a class="pack-btn" href="#contact" data-pick="${name}">Choose ${name}<span>${icon('i-arrow')}</span></a>
+          </article>`
+).join('\n')}
         </div>
+        <p class="packs-note reveal">${icon('i-shield')}<span><b>Every package:</b> you approve each creator, everything is agreed in writing, and there’s no sign-up fee.</span></p>
       </div>
     </section>`
     : `
@@ -960,10 +926,10 @@ ${[
           <form class="contact-form" id="contact-form" novalidate data-email="hello@mavan.app" data-endpoint="/api/contact" data-page="partners-brands" data-sent="Thanks! We’ll reply within 24 hours with next steps and the kind of creators we’d suggest.">
             <div class="hp" aria-hidden="true"><label for="f-website">Website</label><input id="f-website" name="website" type="text" tabindex="-1" autocomplete="off" /></div>
             <fieldset class="chips">
-              <legend>What would you like?</legend>
+              <legend>Which package?</legend>
               <div class="chip-list">
-${['Product reviews', 'Short videos for ads', 'Launch posts', 'Store or event visits', 'Ongoing ambassadors', 'Not sure yet']
-  .map((v) => `                <label class="chip"><input type="checkbox" value="${v}" data-detail="Campaign goal" /><span>${v}</span></label>`)
+${['Starter', 'Launch', 'Monthly', 'Not sure yet']
+  .map((v) => `                <label class="chip"><input type="radio" name="package" value="${v}" data-detail="Package" /><span>${v}</span></label>`)
   .join('\n')}
               </div>
             </fieldset>

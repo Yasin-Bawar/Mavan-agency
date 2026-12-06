@@ -1472,6 +1472,17 @@
     });
   }
 
+  // Package buttons (brands page): "Choose Launch" also ticks Launch in the form
+  $$('[data-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const radio = $$('input[name="package"]').find((r) => r.value === btn.dataset.pick);
+      if (radio) {
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+  });
+
   // Initial paint for scroll-driven effects
   runScroll();
 })();
