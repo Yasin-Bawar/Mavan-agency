@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "rm -rf dist && mkdir dist && cp -R index.html websites partners afg industries assets robots.txt sitemap.xml dist/",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "functions": {
+    "api/match.js": {
+      "maxDuration": 60
+    }
+  }
 }

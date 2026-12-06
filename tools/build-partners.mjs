@@ -1384,9 +1384,21 @@ const appNav = (items) =>
 
 const appPage = ({ kind }) => {
   const isAdmin = kind === 'admin';
+  const isBrand = kind === 'brand';
   const base = isAdmin ? '../../' : '../../../';
   const items = isAdmin
-    ? [['creators', 'i-users', 'Creators', true], ['deals', 'i-briefcase', 'Offers', false], ['posts', 'i-megaphone', 'Opportunities', false]]
+    ? [
+        ['overview', 'i-grid', 'Overview', false],
+        ['jobs', 'i-briefcase', 'Jobs', false],
+        ['brands', 'i-layers', 'Brands', false],
+        ['creators', 'i-users', 'Creators', true],
+        ['review', 'i-play', 'Review', true],
+        ['deals', 'i-inbox', 'Offers', true],
+        ['payouts', 'i-wallet', 'Payouts', true],
+        ['posts', 'i-megaphone', 'Opportunities', false],
+      ]
+    : isBrand
+    ? [['review', 'i-play', 'To review', true], ['jobs', 'i-briefcase', 'Your jobs', false], ['approved', 'i-check', 'Approved', false]]
     : [
         ['overview', 'i-grid', 'Overview', false],
         ['offers', 'i-inbox', 'Offers', true],
@@ -1396,29 +1408,39 @@ const appPage = ({ kind }) => {
         ['profile', 'i-user', 'Profile', false],
         ['settings', 'i-gear', 'Settings', false],
       ];
+  const meta = isAdmin
+    ? { title: 'Admin | Mavan Creator Partnerships', description: 'Mavan team admin.', url: 'partners/admin/', script: 'admin-app.js', app: 'admin', tag: 'Team admin', home: 'partners/' }
+    : isBrand
+    ? { title: 'Brand review | Mavan Creator Partnerships', description: 'Review and approve creator videos for your brand.', url: 'partners/brands/review/', script: 'brand-app.js', app: 'brand', tag: 'Brand review', home: 'partners/brands/' }
+    : { title: 'Dashboard | Mavan creators', description: 'Your Mavan creator dashboard.', url: 'partners/creators/dashboard/', script: 'creator-app.js', app: 'dashboard', tag: 'Creator dashboard', home: 'partners/creators/' };
+  const help = isAdmin
+    ? ['How it works', 'Add a brand, create a job with a brief per video, let AI pick creators, then review and pay.', '']
+    : isBrand
+    ? ['Questions?', 'Your Mavan contact is one email away.', `<a href="mailto:hello@mavan.app">${icon('i-mail')}hello@mavan.app</a>`]
+    : ['Need help?', 'Questions about an offer or a payment? A real person replies.', `<a href="mailto:hello@mavan.app">${icon('i-mail')}hello@mavan.app</a>`];
   return `${appHead({
-    title: isAdmin ? 'Admin | Mavan Creator Partnerships' : 'Dashboard | Mavan creators',
-    description: isAdmin ? 'Mavan team admin.' : 'Your Mavan creator dashboard.',
-    url: `${SITE}/partners/${isAdmin ? 'admin' : 'creators/dashboard'}/`,
+    title: meta.title,
+    description: meta.description,
+    url: `${SITE}/${meta.url}`,
     base,
-    script: isAdmin ? 'admin-app.js' : 'creator-app.js',
+    script: meta.script,
   })}
-<body class="app-body" data-app="${isAdmin ? 'admin' : 'dashboard'}">
+<body class="app-body" data-app="${meta.app}">
   ${SPRITE}
-  <div class="app-boot" id="boot"><div><span class="a-spin"></span>Loading your ${isAdmin ? 'admin' : 'dashboard'}…</div></div>
+  <div class="app-boot" id="boot"><div><span class="a-spin"></span>Loading…</div></div>
   <div class="gate" id="gate" hidden></div>
 
   <div class="app" id="app" hidden>
     <aside class="app-side">
-      ${aBrand(isAdmin ? `${base}partners/` : `${base}partners/creators/`)}
-      <span class="app-side-tag">${isAdmin ? 'Team admin' : 'Creator dashboard'}</span>
+      ${aBrand(`${base}${meta.home}`)}
+      <span class="app-side-tag">${meta.tag}</span>
       <nav class="app-nav" aria-label="Dashboard">
         ${appNav(items)}
       </nav>
       <div class="app-side-help">
-        <b>${isAdmin ? 'Alerts' : 'Need help?'}</b>
-        ${isAdmin ? 'Creators get an email for every new offer, approval and payment.' : 'Questions about an offer or a payment? A real person replies.'}
-        ${isAdmin ? '' : `<a href="mailto:hello@mavan.app">${icon('i-mail')}hello@mavan.app</a>`}
+        <b>${help[0]}</b>
+        ${help[1]}
+        ${help[2]}
       </div>
       <div class="app-me">
         <span class="app-ava" data-me-initial>M</span>
@@ -1429,10 +1451,10 @@ const appPage = ({ kind }) => {
 
     <div class="app-main">
       <header class="app-top">
-        ${aBrand(isAdmin ? `${base}partners/` : `${base}partners/creators/`)}
+        ${aBrand(`${base}${meta.home}`)}
         <h1 class="app-title" id="view-title"></h1>
         <div class="app-top-actions">
-          ${isAdmin ? '' : `<a class="a-btn a-btn--ghost a-btn--sm" href="mailto:hello@mavan.app">${icon('i-mail')}<span>Email us</span></a>`}
+          ${isAdmin || isBrand ? '' : `<a class="a-btn a-btn--ghost a-btn--sm" href="mailto:hello@mavan.app">${icon('i-mail')}<span>Email us</span></a>`}
           <button type="button" class="a-btn a-btn--soft a-btn--sm" data-logout>${icon('i-logout')}<span>Log out</span></button>
         </div>
       </header>
@@ -1465,3 +1487,4 @@ write('partners/creators/join/index.html', joinPage());
 write('partners/creators/login/index.html', loginPage());
 write('partners/creators/dashboard/index.html', appPage({ kind: 'creator' }));
 write('partners/admin/index.html', appPage({ kind: 'admin' }));
+write('partners/brands/review/index.html', appPage({ kind: 'brand' }));

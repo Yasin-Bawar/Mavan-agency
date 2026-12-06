@@ -229,31 +229,25 @@
     });
   }
 
+
   /* =====================================================================
      Dashboard
      ===================================================================== */
-  const STATUS = {
-    offered: ['New offer', 'accent'],
-    accepted: ['In progress', 'info'],
-    submitted: ['Submitted', 'warn'],
-    completed: ['Approved', 'ok'],
-    paid: ['Paid', 'ok'],
-    declined: ['Declined', ''],
-    cancelled: ['Cancelled', 'bad'],
-  };
-  const pill = (status) => {
-    const [t, tone] = STATUS[status] || [status, ''];
-    return `<span class="a-pill${tone ? ` a-pill--${tone}` : ''}">${esc(t)}</span>`;
-  };
+  const { DEAL_STATUS, ITEM_STATUS, briefHtml, itemMeta, versionHtml, hydrateMedia, uploadFile, fileSize, lines } = M;
+  const pill = (status) => M.pill(DEAL_STATUS, status);
+  const ipill = (status) => M.pill(ITEM_STATUS, status);
   const VIEWS = {
     overview: ['Overview', ''],
-    offers: ['Offers', 'Brand offers sent to you. Accept the ones you like.'],
-    work: ['My work', 'Deals you’ve accepted, from first post to payment.'],
+    offers: ['Offers', 'Brand offers sent to you. Read the brief, then accept the ones you like.'],
+    work: ['My work', 'Offers you’ve accepted, from first video to payment.'],
     opportunities: ['Opportunities', 'Open briefs and news from Mavan.'],
     earnings: ['Earnings', 'What you’ve been paid and what’s on its way.'],
     profile: ['Profile', 'This is what we use to match you with brands.'],
     settings: ['Settings', 'Email alerts and your password.'],
+    deal: ['Offer', ''],
   };
+  const PAYOUTS = ['Interac e-Transfer', 'PayPal', 'Bank transfer', 'Other'];
+  const MAX_UPLOAD = 500 * 1024 * 1024;
 
   async function dashboardPage() {
     const sb = await M.client();
@@ -275,18 +269,24 @@
     if (!sess.session) return location.replace(LOGIN);
     const user = sess.session.user;
 
-    const state = { me: null, deals: [], posts: [], interests: new Set(), loadedAt: 0 };
+    const state = { me: null, deals: [], items: [], subs: [], msgs: [], posts: [], interests: new Set(), loadedAt: 0 };
 
     async function load() {
-      const [me, deals, posts, ints] = await Promise.all([
+      const [me, deals, items, subs, msgs, posts, ints] = await Promise.all([
         sb.from('creators').select('*').eq('id', user.id).maybeSingle(),
         sb.from('deals').select('*').order('created_at', { ascending: false }),
+        sb.from('deal_items').select('*').order('position'),
+        sb.from('submissions').select('*').order('version', { ascending: false }),
+        sb.from('deal_messages').select('*').order('created_at'),
         sb.from('posts').select('*').order('created_at', { ascending: false }),
         sb.from('interests').select('post_id'),
       ]);
       if (me.error) throw me.error;
       state.me = me.data;
       state.deals = deals.data || [];
+      state.items = items.data || [];
+      state.subs = subs.data || [];
+      state.msgs = msgs.data || [];
       state.posts = posts.data || [];
       state.interests = new Set((ints.data || []).map((r) => r.post_id));
       state.loadedAt = Date.now();
@@ -309,9 +309,15 @@
     $$('[data-me-email]').forEach((el) => (el.textContent = state.me.email));
     $$('[data-me-initial]').forEach((el) => (el.textContent = initials(state.me.full_name, state.me.email)));
 
+    const ACTIVE = ['accepted', 'submitted', 'changes'];
     const by = (...st) => state.deals.filter((d) => st.includes(d.status));
+    const itemsOf = (dealId) => state.items.filter((i) => i.deal_id === dealId);
+    const subsOf = (itemId) => state.subs.filter((s) => s.item_id === itemId);
+    const msgsOf = (dealId) => state.msgs.filter((m) => m.deal_id === dealId);
     const openOpps = () => state.posts.filter((p) => p.kind === 'opportunity' && p.is_open && !(p.closes_on && daysLeft(p.closes_on) < 0));
     const updates = () => state.posts.filter((p) => p.kind === 'update');
+    // Videos waiting on the creator: not sent yet, or changes asked for
+    const todo = () => state.items.filter((i) => ['todo', 'changes'].includes(i.status) && ACTIVE.includes((state.deals.find((d) => d.id === i.deal_id) || {}).status));
 
     function counts() {
       const set = (k, n) => $$(`[data-count="${k}"]`).forEach((el) => {
@@ -319,48 +325,64 @@
         el.hidden = !n;
       });
       set('offers', by('offered').length);
-      set('work', by('accepted').length);
+      set('work', todo().length || by('accepted').filter((d) => !itemsOf(d.id).length).length);
       set('opportunities', openOpps().filter((p) => !state.interests.has(p.id)).length);
     }
 
     /* ---------- pieces ---------- */
     const logo = (name) => `<span class="brand-logo" aria-hidden="true">${esc(initials(name))}</span>`;
-    const dueChip = (d) => {
-      if (!d.due_date) return '';
-      const left = daysLeft(d.due_date);
-      const txt = left < 0 ? `Was due ${fmtDate(d.due_date)}` : left === 0 ? 'Due today' : left <= 14 ? `Due in ${left} day${left === 1 ? '' : 's'}` : `Due ${fmtDate(d.due_date)}`;
-      return `<span>${icon('i-calendar')}${esc(txt)}</span>`;
+    const dueText = (date, prefix = 'Due') => {
+      const left = daysLeft(date);
+      return left < 0 ? `Was due ${fmtDate(date)}` : left === 0 ? `${prefix} today` : left <= 14 ? `${prefix} in ${left} day${left === 1 ? '' : 's'}` : `${prefix} ${fmtDate(date)}`;
     };
+    const dueChip = (d) => (d.due_date ? `<span>${icon('i-calendar')}${esc(dueText(d.due_date))}</span>` : '');
     const track = (status) => {
-      const steps = ['Accepted', 'Submitted', 'Approved', 'Paid'];
-      const at = { accepted: 1, submitted: 2, completed: 3, paid: 4 }[status] || 0;
-      return `<div class="track" aria-label="Progress: ${esc((STATUS[status] || [status])[0])}">${steps
+      const steps = ['Accepted', 'Sent', 'Approved', 'Paid'];
+      const at = { accepted: 1, submitted: 2, changes: 2, completed: 3, paid: 4 }[status] || 0;
+      return `<div class="track" aria-label="Progress: ${esc((DEAL_STATUS[status] || [status])[0])}">${steps
         .map((s, k) => `<span class="${k < at - 1 || at === 4 ? 'is-done' : k === at - 1 ? 'is-now' : ''}">${s}</span>`)
         .join('')}</div>`;
+    };
+    const progress = (d) => {
+      const list = itemsOf(d.id);
+      if (!list.length) return '';
+      const ok = list.filter((i) => i.status === 'approved').length;
+      return `<div class="vprogress"><div class="vprogress-bar"><i style="width:${Math.round((ok / list.length) * 100)}%"></i></div><small>${ok} of ${list.length} video${list.length === 1 ? '' : 's'} approved</small></div>`;
     };
 
     function offerCard(d, { compact = false } = {}) {
       const isNew = d.status === 'offered';
+      const list = itemsOf(d.id);
+      const hasItems = list.length > 0;
       const brief = String(d.brief || '').trim();
       const link = safeUrl(d.submission_url);
+      const needs = list.filter((i) => i.status === 'changes').length;
+      const open = `#deal/${d.id}`;
       return `<article class="offer${isNew ? ' offer--new' : ''}" data-deal="${esc(d.id)}">
         <div class="offer-top">
           ${logo(d.brand_name)}
-          <div class="offer-head"><small>${esc(d.brand_name)} · ${esc(ago(d.created_at))}</small><h3>${esc(d.title)}</h3></div>
+          <div class="offer-head"><small>${esc(d.brand_name)} · ${esc(ago(d.created_at))}</small><h3><a href="${open}">${esc(d.title)}</a></h3></div>
           <div class="offer-fee"><b>${Number(d.fee) > 0 ? esc(money(d.fee, d.currency)) : 'Fee to agree'}</b><small>${pill(d.status)}</small></div>
         </div>
-        ${d.deliverables || d.due_date ? `<div class="offer-meta">${d.deliverables ? `<span>${icon('i-video')}${esc(d.deliverables)}</span>` : ''}${dueChip(d)}</div>` : ''}
-        ${!compact && brief ? `<p class="offer-brief${brief.length > 220 ? ' is-clamped' : ''}">${esc(brief)}</p>${brief.length > 220 ? '<button type="button" class="offer-more" data-more>Read the full brief</button>' : ''}` : ''}
-        ${['accepted', 'submitted', 'completed', 'paid'].includes(d.status) && !compact ? track(d.status) : ''}
+        ${d.deliverables || d.due_date || d.respond_by ? `<div class="offer-meta">${d.deliverables ? `<span>${icon('i-video')}${esc(d.deliverables)}</span>` : ''}${dueChip(d)}${isNew && d.respond_by ? `<span>${icon('i-clock')}${esc(dueText(d.respond_by, 'Reply'))}</span>` : ''}</div>` : ''}
+        ${!compact && brief && !hasItems ? `<p class="offer-brief${brief.length > 220 ? ' is-clamped' : ''}">${esc(brief)}</p>${brief.length > 220 ? '<button type="button" class="offer-more" data-more>Read the full brief</button>' : ''}` : ''}
+        ${!compact && brief && hasItems ? `<p class="offer-brief is-clamped">${esc(brief)}</p>` : ''}
+        ${!compact && hasItems && !isNew && !['declined', 'cancelled'].includes(d.status) ? progress(d) : ''}
+        ${!compact && !hasItems && ['accepted', 'submitted', 'completed', 'paid'].includes(d.status) ? track(d.status) : ''}
+        ${needs ? `<div class="a-msg a-msg--warn">${icon('i-x-circle')}<span>${needs} video${needs === 1 ? ' needs' : 's need'} changes. <a href="${open}">See the feedback</a></span></div>` : ''}
         ${link ? `<p class="offer-note">Your content: <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(link)}</a></p>` : ''}
         ${
           isNew
-            ? `<div class="offer-actions"><button type="button" class="a-btn a-btn--accent" data-act="accept">${icon('i-check')}Accept offer</button><button type="button" class="a-btn a-btn--ghost" data-act="decline">Decline</button><span class="spacer"></span><span class="offer-note">${compact ? '' : 'Questions first? <a href="mailto:hello@mavan.app">Email us</a>'}</span></div>`
-            : d.status === 'accepted'
-              ? `<div class="offer-actions"><button type="button" class="a-btn a-btn--dark" data-act="submit">${icon('i-link')}Submit your content</button><span class="spacer"></span><span class="offer-note">Post it, then send us the link.</span></div>`
-              : d.status === 'submitted'
-                ? `<div class="offer-actions"><span class="offer-note">Thanks! We’re checking it with ${esc(d.brand_name)}. We’ll email you when it’s approved.</span><span class="spacer"></span><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-act="submit">Change link</button></div>`
-                : ''
+            ? `<div class="offer-actions"><a class="a-btn a-btn--accent" href="${open}">${hasItems ? 'See the full brief' : 'See the offer'}${icon('i-arrow')}</a><button type="button" class="a-btn a-btn--ghost" data-act="decline">Decline</button></div>`
+            : hasItems && ACTIVE.includes(d.status)
+              ? `<div class="offer-actions"><a class="a-btn a-btn--dark" href="${open}">${icon('i-play')}${todo().some((i) => i.deal_id === d.id) ? 'Upload your videos' : 'Open'}</a><span class="spacer"></span><span class="offer-note">${d.status === 'submitted' ? `With ${esc(d.brand_name)} for review.` : ''}</span></div>`
+              : !hasItems && d.status === 'accepted'
+                ? `<div class="offer-actions"><button type="button" class="a-btn a-btn--dark" data-act="submit">${icon('i-link')}Submit your content</button><span class="spacer"></span><span class="offer-note">Post it, then send us the link.</span></div>`
+                : !hasItems && d.status === 'submitted'
+                  ? `<div class="offer-actions"><span class="offer-note">Thanks! We’re checking it with ${esc(d.brand_name)}. We’ll email you when it’s approved.</span><span class="spacer"></span><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-act="submit">Change link</button></div>`
+                  : !compact && hasItems
+                    ? `<div class="offer-actions"><a class="a-btn a-btn--ghost a-btn--sm" href="${open}">See details</a></div>`
+                    : ''
         }
       </article>`;
     }
@@ -379,6 +401,112 @@
         .join('')}</div>`;
     }
 
+    /* ---------- one offer: the full brief, uploads, feedback, messages ---------- */
+    function uploadForm(item) {
+      const again = subsOf(item.id).length > 0;
+      return `<form class="vupload" data-upload="${esc(item.id)}" novalidate>
+        <label class="drop">
+          <input type="file" name="file" accept="video/*,image/*">
+          <span class="drop-ico">${icon('i-play')}</span>
+          <span class="drop-text"><b data-file-label>${again ? 'Upload a new version' : 'Choose your video'}</b><small>MP4 or MOV. Or drag it here.</small></span>
+        </label>
+        <details class="vupload-more"><summary>Or send a link instead</summary>
+          <div class="field"><label for="l-${esc(item.id)}">Link to your video</label><input id="l-${esc(item.id)}" name="link" type="url" maxlength="500" placeholder="https:// (Google Drive, Dropbox, WeTransfer…)"></div>
+        </details>
+        <div class="field"><label for="n-${esc(item.id)}">Note for the brand <span class="opt">(optional)</span></label><textarea id="n-${esc(item.id)}" name="note" maxlength="1000" rows="2" placeholder="${again ? 'What you changed' : 'Anything they should know'}"></textarea></div>
+        <div class="uprogress" hidden><div class="uprogress-bar"><i></i></div><small data-pct>0%</small></div>
+        <div class="a-msg a-msg--bad" data-error role="alert" hidden></div>
+        <button class="a-btn a-btn--accent" type="submit">${icon('i-arrow')}Send for review</button>
+      </form>`;
+    }
+
+    function videoCard(item, d, k, total) {
+      const subs = subsOf(item.id);
+      const latest = subs[0];
+      const canSend = ACTIVE.includes(d.status) && item.status !== 'approved';
+      const older = subs.slice(1);
+      return `<article class="vbrief vbrief--${esc(item.status)}" id="v-${esc(item.id)}">
+        <header class="vbrief-head">
+          <span class="vbrief-num">${k + 1}<small>/${total}</small></span>
+          <div><h3>${esc(item.title)}</h3><div class="vbrief-meta">${itemMeta(item)}</div></div>
+          ${d.status === 'offered' ? '' : ipill(item.status)}
+        </header>
+        ${latest && latest.status === 'changes' && canSend ? `<div class="vfeedback">${icon('i-x-circle')}<div><b>What to change</b><p>${lines(latest.review_note)}</p></div></div>` : ''}
+        <details class="vbrief-body"${d.status === 'offered' || (!latest && canSend) ? ' open' : ''}><summary>The brief for this video</summary>${briefHtml(item)}</details>
+        ${latest ? `<div class="vversions"><h4>Your video</h4>${versionHtml(latest)}${older.length ? `<details class="vold"><summary>Earlier versions (${older.length})</summary>${older.map((s) => versionHtml(s)).join('')}</details>` : ''}</div>` : ''}
+        ${canSend && (!latest || latest.status !== 'pending') ? uploadForm(item) : ''}
+        ${canSend && latest && latest.status === 'pending' ? `<details class="vupload-more"><summary>Send a better version before it’s reviewed</summary>${uploadForm(item)}</details>` : ''}
+      </article>`;
+    }
+
+    function messages(d) {
+      const list = msgsOf(d.id);
+      return `<section class="card thread" id="messages">
+        <div class="card-head"><h2>Messages</h2></div>
+        ${list.length ? `<div class="thread-list">${list
+          .map((m) => `<div class="msg ${m.from_team ? 'msg--team' : 'msg--me'}"><div class="msg-bubble">${lines(m.body)}</div><small>${m.from_team ? 'Mavan team' : 'You'} · ${esc(ago(m.created_at))}</small></div>`)
+          .join('')}</div>` : '<p class="thread-empty">Questions about the brief, dates or payment? Ask here and a real person replies, usually the same day.</p>'}
+        <form class="thread-form" data-message novalidate>
+          <label class="sr-only" for="msg-body">Your message</label>
+          <textarea id="msg-body" name="body" maxlength="2000" rows="2" placeholder="Write a message…" required></textarea>
+          <button class="a-btn a-btn--dark a-btn--sm" type="submit">Send</button>
+        </form>
+      </section>`;
+    }
+
+    function dealView(id) {
+      const d = state.deals.find((x) => x.id === id);
+      if (!d) return empty('i-inbox', 'Offer not found', 'It may have been cancelled. Check your offers.', '<a class="a-btn a-btn--dark a-btn--sm" href="#offers">See offers</a>');
+      const list = itemsOf(d.id);
+      const facts = [
+        ['Fee', Number(d.fee) > 0 ? money(d.fee, d.currency) : 'To agree'],
+        ['Videos', d.deliverables || `${list.length}`],
+        d.respond_by && d.status === 'offered' ? ['Reply by', fmtDate(d.respond_by)] : null,
+        d.due_date ? ['Final deadline', fmtDate(d.due_date)] : null,
+        d.usage_rights ? ['Usage rights', d.usage_rights] : null,
+        d.paid_at ? ['Paid', fmtDate(d.paid_at)] : null,
+      ].filter(Boolean);
+      const canAct = d.status === 'offered';
+      return `
+        <a class="back-link" href="${d.status === 'offered' ? '#offers' : '#work'}">${icon('i-arrow')}Back</a>
+        <section class="deal-hero">
+          ${logo(d.brand_name)}
+          <div class="deal-hero-main"><small>${esc(d.brand_name)}</small><h2>${esc(d.title)}</h2><div class="deal-hero-pills">${pill(d.status)}${d.respond_by && canAct ? `<span class="a-pill a-pill--plain">${esc(dueText(d.respond_by, 'Reply'))}</span>` : ''}</div></div>
+          <div class="deal-hero-fee"><small>You get</small><b>${Number(d.fee) > 0 ? esc(money(d.fee, d.currency)) : 'To agree'}</b></div>
+        </section>
+        <div class="deal-grid">
+          <div class="deal-main">
+            ${d.brief ? `<section class="card"><div class="card-head"><h2>About this job</h2></div><div class="prose">${M.linkify(d.brief)}</div></section>` : ''}
+            ${list.length ? `<section class="vlist"><div class="vlist-head"><h2>The videos</h2><small>${list.length} video${list.length === 1 ? '' : 's'}${canAct ? ' · read each brief before you accept' : ''}</small></div>${list.map((i, k) => videoCard(i, d, k, list.length)).join('')}</section>` : ''}
+            ${!list.length && ['accepted', 'submitted'].includes(d.status) ? `<section class="card">${offerCard(d)}</section>` : ''}
+          </div>
+          <aside class="deal-side">
+            <section class="card deal-facts">
+              <dl>${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+              ${list.length && !canAct && !['declined', 'cancelled'].includes(d.status) ? progress(d) : ''}
+              ${!list.length && !canAct ? track(d.status) : ''}
+              ${
+                canAct
+                  ? state.me.status === 'approved'
+                    ? `<form class="deal-accept" data-accept novalidate>
+                        <label class="a-check"><input type="checkbox" name="agree" required><span>I’ve read the brief${list.length > 1 ? ' for every video' : ''} and can deliver${d.due_date ? ` by ${esc(fmtDate(d.due_date))}` : ' on time'}.</span></label>
+                        <div class="a-msg a-msg--bad" data-error role="alert" hidden></div>
+                        <button class="a-btn a-btn--accent a-btn--block" type="submit">${icon('i-check')}Accept offer</button>
+                        <button class="a-btn a-btn--ghost a-btn--block" type="button" data-act="decline">Decline</button>
+                      </form>`
+                    : '<p class="offer-note">You can accept offers once your profile is approved.</p>'
+                  : d.status === 'completed'
+                    ? `<div class="a-msg a-msg--ok">${icon('i-check')}<span>Everything’s approved. Your payment is on its way.</span></div>`
+                    : d.status === 'paid'
+                      ? `<div class="a-msg a-msg--ok">${icon('i-wallet')}<span>Paid${d.payout_ref ? ` · ref ${esc(d.payout_ref)}` : ''}. Thank you!</span></div>`
+                      : ''
+              }
+            </section>
+            ${['declined', 'cancelled'].includes(d.status) ? '' : messages(d)}
+          </aside>
+        </div>`;
+    }
+
     /* ---------- views ---------- */
     const views = {
       overview() {
@@ -392,6 +520,9 @@
         }[me.status] || ['', '', ''];
         const paid = by('paid');
         const newOffers = by('offered');
+        const action = todo()
+          .map((i) => ({ i, d: state.deals.find((x) => x.id === i.deal_id) }))
+          .sort((a, b) => (a.i.status === 'changes' ? -1 : 0) - (b.i.status === 'changes' ? -1 : 0) || String(a.i.due_date || a.d.due_date || '9').localeCompare(String(b.i.due_date || b.d.due_date || '9')));
         return `
           <section class="hero-card">
             <div>
@@ -404,10 +535,15 @@
 
           <section class="a-stats">
             <a class="a-stat" href="#offers"><span class="a-stat-ico">${icon('i-inbox')}</span><span><b>${newOffers.length}</b><small>New offers</small></span></a>
-            <a class="a-stat" href="#work"><span class="a-stat-ico">${icon('i-briefcase')}</span><span><b>${by('accepted', 'submitted').length}</b><small>In progress</small></span></a>
+            <a class="a-stat" href="#work"><span class="a-stat-ico">${icon('i-briefcase')}</span><span><b>${by(...ACTIVE).length}</b><small>In progress</small></span></a>
             <a class="a-stat" href="#work"><span class="a-stat-ico">${icon('i-check')}</span><span><b>${by('completed', 'paid').length}</b><small>Completed</small></span></a>
             <a class="a-stat" href="#earnings"><span class="a-stat-ico">${icon('i-wallet')}</span><span><b>${esc(totals(by('completed')))}</b><small>On its way</small></span></a>
           </section>
+
+          ${action.length ? `<section class="card"><div class="card-head"><h2>To do</h2><a href="#work">All work</a></div><div class="todo">${action
+            .slice(0, 5)
+            .map(({ i, d }) => `<a class="todo-item" href="#deal/${esc(d.id)}"><span class="todo-ico${i.status === 'changes' ? ' is-bad' : ''}">${icon(i.status === 'changes' ? 'i-x-circle' : 'i-play')}</span><span><b>${esc(i.title)}</b><small>${esc(d.brand_name)} · ${i.status === 'changes' ? 'Changes requested' : 'Not sent yet'}${i.due_date || d.due_date ? ` · ${esc(dueText(i.due_date || d.due_date))}` : ''}</small></span>${icon('i-arrow')}</a>`)
+            .join('')}</div></section>` : ''}
 
           <div class="grid-2">
             ${
@@ -438,10 +574,10 @@
       },
 
       work() {
-        const active = by('accepted', 'submitted');
+        const active = by(...ACTIVE);
         const done = by('completed', 'paid');
         return `
-          ${active.length ? `<div class="offers">${active.map((d) => offerCard(d)).join('')}</div>` : empty('i-briefcase', 'Nothing in progress', 'Offers you accept show up here, with a simple checklist all the way to payment.', '<a class="a-btn a-btn--dark a-btn--sm" href="#offers">See offers</a>')}
+          ${active.length ? `<div class="offers">${active.map((d) => offerCard(d)).join('')}</div>` : empty('i-briefcase', 'Nothing in progress', 'Offers you accept show up here. You upload each video, the brand approves it, and you get paid.', '<a class="a-btn a-btn--dark a-btn--sm" href="#offers">See offers</a>')}
           ${done.length ? `<section class="card"><div class="card-head"><h2>Completed</h2></div><div class="offers">${done.map((d) => offerCard(d)).join('')}</div></section>` : ''}`;
       },
 
@@ -472,19 +608,24 @@
       },
 
       earnings() {
+        const me = state.me;
         const paid = by('paid');
         const coming = by('completed');
-        const active = by('accepted', 'submitted');
-        const rows = [...by('paid', 'completed', 'submitted', 'accepted')];
+        const active = by(...ACTIVE);
+        const rows = [...by('paid', 'completed', 'changes', 'submitted', 'accepted')];
         return `
           <div class="money-row">
             <div class="money money--dark"><small>Paid to you</small><b>${esc(totals(paid))}</b></div>
             <div class="money"><small>Approved, payment on its way</small><b>${esc(totals(coming))}</b></div>
             <div class="money"><small>In progress</small><b>${esc(totals(active))}</b></div>
           </div>
+          <section class="card setting-card">
+            <div class="setting"><div><b>How you get paid</b><small>${me.payout_method ? `${esc(me.payout_method)}${me.payout_details ? ` · ${esc(me.payout_details)}` : ''}` : 'Not set yet. Add it so we can pay you as soon as your work is approved.'}</small></div>
+              <a class="a-btn a-btn--${me.payout_method ? 'ghost' : 'accent'} a-btn--sm" href="#profile">${me.payout_method ? 'Change' : 'Add payout details'}</a></div>
+          </section>
           <section class="card"><div class="card-head"><h2>All deals</h2></div>
             ${rows.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Brand</th><th>Deal</th><th>Status</th><th>Updated</th><th class="num">Amount</th></tr></thead><tbody>${rows
-              .map((d) => `<tr><td><b>${esc(d.brand_name)}</b></td><td>${esc(d.title)}</td><td>${pill(d.status)}</td><td>${esc(fmtDate(d.updated_at))}</td><td class="num">${esc(money(d.fee, d.currency))}</td></tr>`)
+              .map((d) => `<tr><td><b>${esc(d.brand_name)}</b></td><td><a href="#deal/${esc(d.id)}">${esc(d.title)}</a>${d.payout_ref ? `<small>Ref ${esc(d.payout_ref)}</small>` : ''}</td><td>${pill(d.status)}</td><td>${esc(fmtDate(d.paid_at || d.updated_at))}</td><td class="num">${esc(money(d.fee, d.currency))}</td></tr>`)
               .join('')}</tbody></table></div>` : empty('i-wallet', 'No earnings yet', 'When you accept and finish a deal, it shows up here until it’s paid.')}
           </section>`;
       },
@@ -501,8 +642,14 @@
               <div class="field"><label for="p-link">Profile link</label><input id="p-link" name="profile_url" type="url" maxlength="300" value="${esc(me.profile_url)}" placeholder="https://"></div>
               <div class="field"><label for="p-aud">Audience size</label><select id="p-aud" name="audience"><option value="">Choose one</option>${opt(AUDIENCES, me.audience)}</select></div>
               <div class="field"><label for="p-niche">Niche</label><select id="p-niche" name="niche"><option value="">Choose one</option>${opt(NICHES, me.niche)}</select></div>
-              <div class="field full"><label for="p-city">Where are you based?</label><input id="p-city" name="city" maxlength="80" value="${esc(me.city)}" placeholder="City, country"></div>
+              <div class="field"><label for="p-city">Where are you based?</label><input id="p-city" name="city" maxlength="80" value="${esc(me.city)}" placeholder="City, country"></div>
+              <div class="field"><label for="p-rates">Your usual rates <span class="opt">(optional)</span></label><input id="p-rates" name="rates" maxlength="200" value="${esc(me.rates)}" placeholder="e.g. $250 per Reel, $80 per Story"></div>
               <div class="field full"><label for="p-bio">About you <span class="opt">(optional)</span></label><textarea id="p-bio" name="bio" maxlength="600" placeholder="What you post about, who follows you, brands you’d love to work with.">${esc(me.bio)}</textarea></div>
+            </div>
+            <h3 class="form-sub">How you get paid</h3>
+            <div class="form-grid">
+              <div class="field"><label for="p-pm">Payout method</label><select id="p-pm" name="payout_method"><option value="">Choose one</option>${opt(PAYOUTS, me.payout_method)}</select></div>
+              <div class="field"><label for="p-pd">Payout details</label><input id="p-pd" name="payout_details" maxlength="300" value="${esc(me.payout_details)}" placeholder="e.g. your e-Transfer or PayPal email"><small class="hint">Only the Mavan team sees this. Never share bank passwords.</small></div>
             </div>
             <div class="a-msg a-msg--bad" data-error role="alert" hidden style="margin-top:16px"></div>
             <div class="form-actions"><button class="a-btn a-btn--accent" type="submit">Save profile</button></div>
@@ -512,7 +659,7 @@
       settings() {
         const me = state.me;
         return `<section class="card">
-            <div class="setting"><div><b>Email alerts</b><small>New offers, approvals, payments and new opportunities.</small></div>
+            <div class="setting"><div><b>Email alerts</b><small>New offers, video feedback, payments, messages and new opportunities.</small></div>
               <label class="a-switch"><input type="checkbox" data-alerts ${me.email_notifications ? 'checked' : ''} aria-label="Email alerts"><span></span></label></div>
             <div class="setting"><div><b>Password</b><small>Change the password you use to log in.</small></div>
               <button class="a-btn a-btn--ghost a-btn--sm" type="button" data-password>Change</button></div>
@@ -526,19 +673,32 @@
 
     /* ---------- router ---------- */
     let current = '';
-    function render(view) {
-      if (!views[view]) view = 'overview';
+    let currentArg = '';
+    function render(view, arg = '') {
+      if (!views[view] && view !== 'deal') view = 'overview';
       current = view;
-      const [title, sub] = VIEWS[view];
-      const heading = view === 'overview' ? `Overview<small>${esc(fmtDate(new Date().toISOString(), { weekday: 'long', month: 'long', day: 'numeric' }))}</small>` : `${title}${sub ? `<small>${sub}</small>` : ''}`;
+      currentArg = arg;
+      let title = VIEWS[view][0];
+      let sub = VIEWS[view][1];
+      if (view === 'deal') {
+        const d = state.deals.find((x) => x.id === arg);
+        title = d ? d.brand_name : 'Offer';
+        sub = d ? (d.status === 'offered' ? 'Read the full brief, then accept or decline.' : 'Your videos, feedback and messages for this offer.') : '';
+      }
+      const heading = view === 'overview' ? `Overview<small>${esc(fmtDate(new Date().toISOString(), { weekday: 'long', month: 'long', day: 'numeric' }))}</small>` : `${esc(title)}${sub ? `<small>${sub}</small>` : ''}`;
       $('#view-title').innerHTML = heading;
       $('#view-title-m').innerHTML = heading;
-      $$('[data-view]').forEach((a) => (a.dataset.view === view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-      $('#view').innerHTML = views[view]();
+      const navKey = view === 'deal' ? ((state.deals.find((x) => x.id === arg) || {}).status === 'offered' ? 'offers' : 'work') : view;
+      $$('[data-view]').forEach((a) => (a.dataset.view === navKey ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+      $('#view').innerHTML = view === 'deal' ? dealView(arg) : views[view]();
       counts();
       document.title = `${title} | Mavan creators`;
+      hydrateMedia(sb, $('#view')).catch(() => {});
     }
-    const route = () => render(location.hash.replace('#', '') || 'overview');
+    const route = () => {
+      const [view, arg] = location.hash.replace('#', '').split('/');
+      render(view || 'overview', arg || '');
+    };
     window.addEventListener('hashchange', () => {
       route();
       window.scrollTo({ top: 0 });
@@ -547,14 +707,113 @@
 
     async function refresh() {
       await load();
-      render(current);
+      const y = window.scrollY;
+      render(current, currentArg);
+      window.scrollTo({ top: y });
     }
+    let uploading = 0;
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && Date.now() - state.loadedAt > 30000) refresh().catch(() => {});
+      if (document.visibilityState === 'visible' && !uploading && Date.now() - state.loadedAt > 30000) refresh().catch(() => {});
+    });
+    window.addEventListener('beforeunload', (e) => {
+      if (uploading) e.preventDefault();
     });
 
     /* ---------- actions ---------- */
-    const findDeal = (el) => state.deals.find((d) => d.id === el.closest('[data-deal]')?.dataset.deal);
+    const findDeal = (el) => state.deals.find((d) => d.id === (el.closest('[data-deal]')?.dataset.deal || (current === 'deal' ? currentArg : '')));
+
+    async function respond(d, kind) {
+      const conf = {
+        decline: {
+          title: 'Decline this offer?',
+          sub: 'No problem. Declining never counts against you.',
+          body: '<div class="field"><label for="m-note">Reason <span class="opt">(optional)</span></label><textarea id="m-note" name="note" maxlength="1000" placeholder="Not a fit, timing, price…"></textarea></div>',
+          submit: 'Decline offer',
+          tone: 'dark',
+          done: 'Offer declined.',
+        },
+        submit: {
+          title: 'Submit your content',
+          sub: `Paste the link to your post or video for ${esc(d.brand_name)}.`,
+          body: `<div class="field"><label for="m-link">Link to your content</label><input id="m-link" name="link" type="url" required maxlength="500" placeholder="https://" value="${esc(safeUrl(d.submission_url))}"></div>
+                 <div class="field"><label for="m-note">Note <span class="opt">(optional)</span></label><textarea id="m-note" name="note" maxlength="1000" placeholder="Anything the brand should know"></textarea></div>`,
+          submit: 'Submit',
+          done: 'Sent! We’ll let you know when it’s approved.',
+        },
+      }[kind];
+      const ok = await modal({
+        ...conf,
+        onSubmit: async (_form, data) => {
+          const link = String(data.link || '').trim();
+          if (kind === 'submit' && !safeUrl(link)) throw new Error('Add a full link to your content, starting with https://');
+          const { error } = await sb.rpc('respond_to_deal', { p_deal: d.id, p_action: kind, p_link: link || null, p_note: String(data.note || '').trim() || null });
+          if (error) throw error;
+        },
+      });
+      if (ok) {
+        toast(conf.done);
+        await refresh().catch(() => {});
+      }
+    }
+
+    async function sendVideo(form) {
+      const itemId = form.dataset.upload;
+      const item = state.items.find((i) => i.id === itemId);
+      const d = item && state.deals.find((x) => x.id === item.deal_id);
+      if (!item || !d) return;
+      const errBox = $('[data-error]', form);
+      showError(errBox, '');
+      const file = $('input[type="file"]', form).files[0];
+      let link = String(form.elements.link.value || '').trim();
+      if (link && !/^https?:\/\//i.test(link)) link = `https://${link}`;
+      const note = String(form.elements.note.value || '').trim();
+      if (!file && !link) return showError(errBox, 'Choose your video, or paste a link to it.');
+      if (link && !safeUrl(link)) return showError(errBox, 'That link doesn’t look right. It should start with https://');
+      if (file && file.size > MAX_UPLOAD) return showError(errBox, `This file is ${fileSize(file.size)}. The limit is 500 MB, so please send a link instead.`);
+      if (file && !/^(video|image)\//.test(file.type || '') && !/\.(mp4|mov|m4v|webm|jpe?g|png|heic|webp)$/i.test(file.name)) {
+        return showError(errBox, 'Please choose a video file (MP4 or MOV) or an image.');
+      }
+
+      const btn = $('button[type="submit"]', form);
+      const bar = $('.uprogress', form);
+      busy(btn, true);
+      uploading += 1;
+      let path = '';
+      try {
+        if (file) {
+          const ext = (file.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0].toLowerCase();
+          path = `${user.id}/${d.id}/${item.id}/${Date.now()}${ext}`;
+          bar.hidden = false;
+          await uploadFile(sb, path, file, (p) => {
+            $('i', bar).style.width = `${Math.round(p * 100)}%`;
+            $('[data-pct]', bar).textContent = p < 1 ? `${Math.round(p * 100)}% uploaded` : 'Finishing…';
+          });
+        }
+        const { error } = await sb.rpc('submit_video', {
+          p_item: item.id,
+          p_file_path: path,
+          p_file_name: file ? file.name.slice(0, 200) : '',
+          p_file_size: file ? file.size : 0,
+          p_file_type: file ? file.type || '' : '',
+          p_link: link,
+          p_note: note,
+        });
+        if (error) {
+          if (path) await sb.storage.from('submissions').remove([path]).catch(() => {});
+          throw error;
+        }
+        toast('Sent for review. We’ll email you when the brand replies.');
+        uploading -= 1;
+        await refresh().catch(() => {});
+        return;
+      } catch (err) {
+        showError(errBox, friendly(err));
+        bar.hidden = true;
+      } finally {
+        if (form.isConnected) busy(btn, false);
+      }
+      uploading -= 1;
+    }
 
     $('#view').addEventListener('click', async (e) => {
       const more = e.target.closest('[data-more]');
@@ -567,46 +826,7 @@
       const act = e.target.closest('[data-act]');
       if (act) {
         const d = findDeal(act);
-        if (!d) return;
-        const kind = act.dataset.act;
-        const conf = {
-          accept: {
-            title: `Accept “${d.title}”?`,
-            sub: `${esc(d.brand_name)} · ${Number(d.fee) > 0 ? esc(money(d.fee, d.currency)) : 'fee to agree'}${d.due_date ? ` · due ${esc(fmtDate(d.due_date))}` : ''}`,
-            body: '<div class="field"><label for="m-note">Anything we should know? <span class="opt">(optional)</span></label><textarea id="m-note" name="note" maxlength="1000" placeholder="Questions, timing, ideas…"></textarea></div>',
-            submit: 'Accept offer',
-            done: 'Offer accepted. We’ll be in touch with next steps.',
-          },
-          decline: {
-            title: 'Decline this offer?',
-            sub: 'No problem. Declining never counts against you.',
-            body: '<div class="field"><label for="m-note">Reason <span class="opt">(optional)</span></label><textarea id="m-note" name="note" maxlength="1000" placeholder="Not a fit, timing, price…"></textarea></div>',
-            submit: 'Decline offer',
-            tone: 'dark',
-            done: 'Offer declined.',
-          },
-          submit: {
-            title: 'Submit your content',
-            sub: `Paste the link to your post or video for ${esc(d.brand_name)}.`,
-            body: `<div class="field"><label for="m-link">Link to your content</label><input id="m-link" name="link" type="url" required maxlength="500" placeholder="https://" value="${esc(safeUrl(d.submission_url))}"></div>
-                   <div class="field"><label for="m-note">Note <span class="opt">(optional)</span></label><textarea id="m-note" name="note" maxlength="1000" placeholder="Anything the brand should know"></textarea></div>`,
-            submit: 'Submit',
-            done: 'Sent! We’ll let you know when it’s approved.',
-          },
-        }[kind];
-        const ok = await modal({
-          ...conf,
-          onSubmit: async (_form, data) => {
-            const link = String(data.link || '').trim();
-            if (kind === 'submit' && !safeUrl(link)) throw new Error('Add a full link to your content, starting with https://');
-            const { error } = await sb.rpc('respond_to_deal', { p_deal: d.id, p_action: kind, p_link: link || null, p_note: String(data.note || '').trim() || null });
-            if (error) throw error;
-          },
-        });
-        if (ok) {
-          toast(conf.done);
-          await refresh().catch(() => {});
-        }
+        if (d) await respond(d, act.dataset.act);
         return;
       }
 
@@ -622,7 +842,7 @@
         if (error) return toast(friendly(error), true);
         on ? state.interests.delete(id) : state.interests.add(id);
         toast(on ? 'Removed.' : 'Got it! We’ll be in touch if it’s a match.');
-        render(current);
+        render(current, currentArg);
         return;
       }
 
@@ -641,6 +861,35 @@
       }
     });
 
+    // Show the chosen file's name on the drop zone; drag and drop
+    $('#view').addEventListener('change', (e) => {
+      const input = e.target.closest('.drop input[type="file"]');
+      if (!input) return;
+      const f = input.files[0];
+      const label = $('[data-file-label]', input.closest('.drop'));
+      input.closest('.drop').classList.toggle('has-file', !!f);
+      if (f) label.textContent = `${f.name} · ${fileSize(f.size)}`;
+    });
+    $('#view').addEventListener('dragover', (e) => {
+      const drop = e.target.closest('.drop');
+      if (!drop) return;
+      e.preventDefault();
+      drop.classList.add('is-over');
+    });
+    $('#view').addEventListener('dragleave', (e) => {
+      const drop = e.target.closest('.drop');
+      if (drop) drop.classList.remove('is-over');
+    });
+    $('#view').addEventListener('drop', (e) => {
+      const drop = e.target.closest('.drop');
+      if (!drop || !e.dataTransfer.files.length) return;
+      e.preventDefault();
+      drop.classList.remove('is-over');
+      const input = $('input[type="file"]', drop);
+      input.files = e.dataTransfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
     $('#view').addEventListener('change', async (e) => {
       const sw = e.target.closest('[data-alerts]');
       if (!sw) return;
@@ -654,9 +903,40 @@
     });
 
     $('#view').addEventListener('submit', async (e) => {
-      if (e.target.id !== 'profile-form') return;
-      e.preventDefault();
       const form = e.target;
+      if (form.matches('[data-upload]')) {
+        e.preventDefault();
+        return sendVideo(form);
+      }
+      if (form.matches('[data-accept]')) {
+        e.preventDefault();
+        const d = state.deals.find((x) => x.id === currentArg);
+        const errBox = $('[data-error]', form);
+        if (!form.elements.agree.checked) return showError(errBox, 'Please confirm you’ve read the brief and can deliver on time.');
+        const btn = $('button[type="submit"]', form);
+        busy(btn, true);
+        const { error } = await sb.rpc('respond_to_deal', { p_deal: d.id, p_action: 'accept', p_link: null, p_note: null });
+        busy(btn, false);
+        if (error) return showError(errBox, friendly(error));
+        toast('Offer accepted. Upload each video here when it’s ready.');
+        await refresh().catch(() => {});
+        return;
+      }
+      if (form.matches('[data-message]')) {
+        e.preventDefault();
+        const body = String(form.elements.body.value || '').trim();
+        if (!body) return;
+        const btn = $('button[type="submit"]', form);
+        busy(btn, true);
+        const { error } = await sb.from('deal_messages').insert({ deal_id: currentArg, author_id: user.id, body });
+        busy(btn, false);
+        if (error) return toast(friendly(error), true);
+        toast('Message sent. We’ll reply by email and here.');
+        await refresh().catch(() => {});
+        return;
+      }
+      if (form.id !== 'profile-form') return;
+      e.preventDefault();
       const errBox = $('[data-error]', form);
       showError(errBox, '');
       const d = Object.fromEntries(new FormData(form));
@@ -672,6 +952,9 @@
         niche: d.niche || '',
         city: String(d.city || '').trim(),
         bio: String(d.bio || '').trim(),
+        rates: String(d.rates || '').trim(),
+        payout_method: d.payout_method || '',
+        payout_details: String(d.payout_details || '').trim(),
       };
       const btn = $('button[type="submit"]', form);
       busy(btn, true);

@@ -1,12 +1,13 @@
 {
   "name": "mavan-website",
   "private": true,
-  "description": "Mavan agency website: static pages plus one serverless contact endpoint (api/contact.js).",
+  "description": "Mavan agency website: static pages plus serverless functions in api/ (contact form, creator config, email alerts, AI matching).",
   "type": "module",
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
-    "@vercel/analytics": "^2.0.1"
+    "@vercel/analytics": "^2.0.1",
+    "@anthropic-ai/sdk": "1.12.0"
   }
 }

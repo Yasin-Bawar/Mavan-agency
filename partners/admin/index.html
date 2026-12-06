@@ -101,7 +101,7 @@
       <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
     </defs>
   </svg>
-  <div class="app-boot" id="boot"><div><span class="a-spin"></span>Loading your admin…</div></div>
+  <div class="app-boot" id="boot"><div><span class="a-spin"></span>Loading…</div></div>
   <div class="gate" id="gate" hidden></div>
 
   <div class="app" id="app" hidden>
@@ -109,13 +109,18 @@
       <a class="a-brand" href="../../partners/" aria-label="Mavan"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9.5" fill="#0d0d0d"/><path d="M9.5 22.2V13.6a3.25 3.25 0 0 1 6.5 0v8.6M16 13.6a3.25 3.25 0 0 1 6.5 0v8.6" fill="none" stroke="#fff" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/><circle class="brand-dot" cx="26.6" cy="5.4" r="3.7" fill="#ff5a1f" stroke="#fff" stroke-width="1.8"/></svg></span>mavan</a>
       <span class="app-side-tag">Team admin</span>
       <nav class="app-nav" aria-label="Dashboard">
+        <a href="#overview" data-view="overview"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span>Overview</span></a>
+        <a href="#jobs" data-view="jobs"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Jobs</span></a>
+        <a href="#brands" data-view="brands"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>Brands</span></a>
         <a href="#creators" data-view="creators"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span>Creators</span><span class="count" data-count="creators" hidden></span></a>
-        <a href="#deals" data-view="deals"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Offers</span></a>
+        <a href="#review" data-view="review"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Review</span><span class="count" data-count="review" hidden></span></a>
+        <a href="#deals" data-view="deals"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg><span>Offers</span><span class="count" data-count="deals" hidden></span></a>
+        <a href="#payouts" data-view="payouts"><svg class="i" aria-hidden="true"><use href="#i-wallet"/></svg><span>Payouts</span><span class="count" data-count="payouts" hidden></span></a>
         <a href="#posts" data-view="posts"><svg class="i" aria-hidden="true"><use href="#i-megaphone"/></svg><span>Opportunities</span></a>
       </nav>
       <div class="app-side-help">
-        <b>Alerts</b>
-        Creators get an email for every new offer, approval and payment.
+        <b>How it works</b>
+        Add a brand, create a job with a brief per video, let AI pick creators, then review and pay.
         
       </div>
       <div class="app-me">
@@ -135,8 +140,13 @@
         </div>
       </header>
       <nav class="app-tabs" aria-label="Sections">
+        <a href="#overview" data-view="overview"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span>Overview</span></a>
+        <a href="#jobs" data-view="jobs"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Jobs</span></a>
+        <a href="#brands" data-view="brands"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>Brands</span></a>
         <a href="#creators" data-view="creators"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span>Creators</span><span class="count" data-count="creators" hidden></span></a>
-        <a href="#deals" data-view="deals"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Offers</span></a>
+        <a href="#review" data-view="review"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Review</span><span class="count" data-count="review" hidden></span></a>
+        <a href="#deals" data-view="deals"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg><span>Offers</span><span class="count" data-count="deals" hidden></span></a>
+        <a href="#payouts" data-view="payouts"><svg class="i" aria-hidden="true"><use href="#i-wallet"/></svg><span>Payouts</span><span class="count" data-count="payouts" hidden></span></a>
         <a href="#posts" data-view="posts"><svg class="i" aria-hidden="true"><use href="#i-megaphone"/></svg><span>Opportunities</span></a>
       </nav>
       <h1 class="app-title app-mobile-title" id="view-title-m"></h1>

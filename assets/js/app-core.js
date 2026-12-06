@@ -55,6 +55,7 @@
 
   /* ---------- Supabase client ---------- */
   let clientPromise;
+  const cfg = { url: '', anonKey: '' };
   const client = () => {
     if (!clientPromise) {
       clientPromise = (async () => {
@@ -66,6 +67,8 @@
           cfg = null;
         }
         if (!cfg || !cfg.configured || !window.supabase || !window.supabase.createClient) return null;
+        M.cfg.url = cfg.url;
+        M.cfg.anonKey = cfg.anonKey;
         return window.supabase.createClient(cfg.url, cfg.anonKey, {
           auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
         });
@@ -161,6 +164,154 @@
       if (first) first.focus();
     });
 
+
+  /* ---------- videos: shared by the creator, team and brand pages ---------- */
+  const DEAL_STATUS = {
+    offered: ['New offer', 'accent'],
+    accepted: ['In progress', 'info'],
+    submitted: ['In review', 'warn'],
+    changes: ['Changes requested', 'bad'],
+    completed: ['Approved', 'ok'],
+    paid: ['Paid', 'ok'],
+    declined: ['Declined', ''],
+    cancelled: ['Cancelled', 'bad'],
+  };
+  const ITEM_STATUS = {
+    todo: ['To do', ''],
+    submitted: ['In review', 'warn'],
+    changes: ['Changes requested', 'bad'],
+    approved: ['Approved', 'ok'],
+  };
+  const pill = (map, s) => {
+    const [t, tone] = map[s] || [s, ''];
+    return `<span class="a-pill${tone ? ` a-pill--${tone}` : ''}">${esc(t)}</span>`;
+  };
+  const fileSize = (n) => {
+    const v = Number(n) || 0;
+    if (v >= 1e9) return `${(v / 1e9).toFixed(1)} GB`;
+    if (v >= 1e6) return `${Math.round(v / 1e6)} MB`;
+    if (v >= 1e3) return `${Math.round(v / 1e3)} KB`;
+    return v ? `${v} B` : '';
+  };
+  const lines = (t) => esc(t).replace(/\n/g, '<br>');
+  // Links inside text (reference videos) become clickable
+  const linkify = (t) =>
+    lines(t).replace(/https?:\/\/[^\s<]+/g, (u) => {
+      const clean = u.replace(/[).,]+$/, '');
+      return `<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>${u.slice(clean.length)}`;
+    });
+
+  const BRIEF_FIELDS = [
+    ['hook', 'Hook (first 3 seconds)', 'i-sparkle'],
+    ['talking_points', 'What to say', 'i-megaphone'],
+    ['shots', 'Shots to film', 'i-video'],
+    ['must_include', 'Must include', 'i-check'],
+    ['avoid', 'Please avoid', 'i-x-circle'],
+    ['caption', 'Caption, tags and links', 'i-file'],
+    ['examples', 'Examples we like', 'i-link'],
+    ['music', 'Music and sound', 'i-play'],
+  ];
+  /** The detailed brief for one video. */
+  const briefHtml = (item) => {
+    const rows = BRIEF_FIELDS.filter(([k]) => String(item[k] || '').trim());
+    if (!rows.length) return '<p class="vbrief-empty">No extra notes for this video. Follow the main brief above.</p>';
+    return `<dl class="vbrief-list">${rows
+      .map(([k, label, ico]) => `<div><dt>${icon(ico)}${esc(label)}</dt><dd>${k === 'examples' ? linkify(item[k]) : lines(item[k])}</dd></div>`)
+      .join('')}</dl>`;
+  };
+  const itemMeta = (item) =>
+    [item.format, item.length, item.aspect, item.due_date ? `due ${fmtDate(item.due_date, { month: 'short', day: 'numeric' })}` : '']
+      .filter(Boolean)
+      .map((t) => `<span>${esc(t)}</span>`)
+      .join('');
+
+  /** One version of a video: player or link, note and review result. */
+  const versionHtml = (s, { label = true } = {}) => {
+    const link = safeUrl(s.link_url);
+    const isImg = /^image\//.test(s.file_type || '');
+    const media = s.file_path
+      ? `<div class="vplayer" data-path="${esc(s.file_path)}" data-kind="${isImg ? 'img' : 'video'}"><span class="vplayer-wait"><span class="a-spin"></span>Loading video…</span></div>`
+      : '';
+    const review =
+      s.status === 'approved'
+        ? `<div class="vreview vreview--ok">${icon('i-check')}<div><b>Approved${s.reviewed_by === 'brand' ? ' by the brand' : s.reviewed_by === 'mavan' ? ' by Mavan' : ''}</b>${s.review_note ? `<p>${lines(s.review_note)}</p>` : ''}</div></div>`
+        : s.status === 'changes'
+          ? `<div class="vreview vreview--bad">${icon('i-x-circle')}<div><b>Changes requested${s.reviewed_by === 'brand' ? ' by the brand' : s.reviewed_by === 'mavan' ? ' by Mavan' : ''}</b><p>${lines(s.review_note)}</p></div></div>`
+          : s.status === 'replaced'
+            ? '<div class="vreview">A newer version replaced this one.</div>'
+            : `<div class="vreview vreview--wait">${icon('i-clock')}<div><b>Waiting for review</b></div></div>`;
+    return `<div class="version" data-sub="${esc(s.id)}">
+      ${label ? `<div class="version-top"><b>Version ${esc(s.version)}</b><small>${esc(ago(s.created_at))}${s.file_size ? ` · ${esc(fileSize(s.file_size))}` : ''}</small></div>` : ''}
+      ${media}
+      ${link ? `<a class="version-link" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${icon('i-external')}Open the video link</a>` : ''}
+      ${s.note ? `<p class="version-note">“${lines(s.note)}”</p>` : ''}
+      ${review}
+    </div>`;
+  };
+
+  // Private files: swap placeholders for short-lived signed links
+  const signed = new Map();
+  const hydrateMedia = async (sb, root = document) => {
+    const boxes = $$('.vplayer[data-path]:not([data-ready])', root);
+    await Promise.all(
+      boxes.map(async (box) => {
+        box.dataset.ready = '1';
+        const path = box.dataset.path;
+        let url = signed.get(path);
+        if (!url) {
+          const { data, error } = await sb.storage.from('submissions').createSignedUrl(path, 60 * 60 * 3);
+          if (error || !data) {
+            box.innerHTML = '<span class="vplayer-wait">This video couldn’t be loaded. Refresh the page to try again.</span>';
+            return;
+          }
+          url = data.signedUrl;
+          signed.set(path, url);
+        }
+        box.innerHTML =
+          box.dataset.kind === 'img'
+            ? `<img src="${esc(url)}" alt="Uploaded image">`
+            : `<video src="${esc(url)}" controls playsinline preload="metadata"></video><a class="vplayer-dl" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${icon('i-external')}Open full size</a>`;
+      })
+    );
+  };
+
+  /**
+   * Upload a file to the private 'submissions' bucket with a progress callback.
+   * Resolves with the storage path.
+   */
+  const uploadFile = async (sb, path, file, onProgress) => {
+    const { data } = await sb.auth.getSession();
+    const token = data.session && data.session.access_token;
+    if (!token) throw new Error('Please log in again.');
+    const url = `${M.cfg.url}/storage/v1/object/submissions/${path.split('/').map(encodeURIComponent).join('/')}`;
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url);
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      xhr.setRequestHeader('apikey', M.cfg.anonKey);
+      xhr.setRequestHeader('x-upsert', 'false');
+      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+      xhr.setRequestHeader('Cache-Control', 'max-age=3600');
+      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress && onProgress(e.loaded / e.total);
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) return resolve(path);
+        let msg = '';
+        try {
+          msg = JSON.parse(xhr.responseText).message || '';
+        } catch {
+          msg = '';
+        }
+        if (xhr.status === 413 || /too large|exceeded the maximum/i.test(msg)) {
+          return reject(new Error('This file is too big to upload here. Send a link instead (Google Drive, Dropbox or WeTransfer).'));
+        }
+        if (/mime type|not supported/i.test(msg)) return reject(new Error('Please upload a video file (MP4 or MOV) or an image.'));
+        reject(new Error(msg || `Upload failed (${xhr.status}). Please try again.`));
+      };
+      xhr.onerror = () => reject(new Error('The upload stopped. Check your connection and try again.'));
+      xhr.send(file);
+    });
+  };
+
   // Show / hide password buttons
   document.addEventListener('click', (e) => {
     const eye = e.target.closest('[data-eye]');
@@ -173,5 +324,7 @@
 
   $$('[data-year]').forEach((el) => (el.textContent = new Date().getFullYear()));
 
-  window.Mavan = { $, $$, base, esc, icon, safeUrl, money, totals, fmtDate, ago, daysLeft, initials, firstName, client, friendly, busy, toast, showError, modal };
+  const M = { $, $$, base, esc, icon, safeUrl, money, totals, fmtDate, ago, daysLeft, initials, firstName, client, cfg, friendly, busy, toast, showError, modal,
+    DEAL_STATUS, ITEM_STATUS, pill, fileSize, lines, linkify, BRIEF_FIELDS, briefHtml, itemMeta, versionHtml, hydrateMedia, uploadFile };
+  window.Mavan = M;
 })();

@@ -1,29 +1,33 @@
-/* Mavan — team admin: approve creators, send offers, post opportunities. Needs app-core.js.
-   Only people listed in public.admins can read or change anything here; the database
-   enforces that, this page only hides what they can't use. */
+/* Mavan — team admin ("super admin"): brands, jobs with a brief for every video,
+   AI creator matching, offers, video review, payouts, creators and opportunities.
+   Needs app-core.js. Only people listed in public.admins can read or change anything
+   here; the database enforces that, this page only hides what they can't use. */
 (() => {
   'use strict';
   const M = window.Mavan;
   if (!M) return;
-  const { $, $$, esc, icon, safeUrl, money, fmtDate, ago, initials, friendly, busy, toast, showError, modal } = M;
+  const { $, $$, esc, icon, safeUrl, money, totals, fmtDate, ago, daysLeft, initials, friendly, busy, toast, showError, modal } = M;
+  const { DEAL_STATUS, ITEM_STATUS, briefHtml, itemMeta, versionHtml, hydrateMedia, lines } = M;
 
-  const DEAL_STATUS = {
-    offered: ['Offered', 'accent'],
-    accepted: ['Accepted', 'info'],
-    submitted: ['Submitted', 'warn'],
-    completed: ['Approved', 'ok'],
-    paid: ['Paid', 'ok'],
-    declined: ['Declined', ''],
-    cancelled: ['Cancelled', 'bad'],
-  };
   const CREATOR_STATUS = { pending: ['Pending', 'warn'], approved: ['Approved', 'ok'], paused: ['Paused', ''] };
-  const pill = (map, s) => {
-    const [t, tone] = map[s] || [s, ''];
-    return `<span class="a-pill${tone ? ` a-pill--${tone}` : ''}">${esc(t)}</span>`;
-  };
+  const JOB_STATUS = { draft: ['Draft', ''], open: ['Finding creators', 'accent'], active: ['In progress', 'info'], done: ['Done', 'ok'], cancelled: ['Cancelled', 'bad'] };
+  const pill = (map, s) => M.pill(map, s);
+  const NICHES = ['Food & drink', 'Beauty & skincare', 'Fitness & health', 'Fashion', 'Home & living', 'Travel', 'Tech & gaming', 'Family & parenting', 'Local businesses', 'Lifestyle', 'Other'];
+  const PLATFORMS = ['Instagram', 'TikTok', 'YouTube', 'Facebook', 'Other'];
+  const AUDIENCES = ['Under 5K', '5K–20K', '20K–100K', '100K+'];
+  const FORMATS = ['Reel', 'TikTok', 'Story', 'YouTube Short', 'YouTube video', 'Post', 'Photo', 'Other'];
+  const ASPECTS = ['9:16', '1:1', '4:5', '16:9'];
+  const OPEN_DEAL = ['offered', 'accepted', 'submitted', 'changes'];
+  const LIVE_DEAL = ['offered', 'accepted', 'submitted', 'changes', 'completed', 'paid'];
+
   const VIEWS = {
-    creators: ['Creators', 'Approve new sign-ups and send offers.'],
-    deals: ['Offers', 'Every offer and where it stands. Changing a status emails the creator when it matters.'],
+    overview: ['Overview', 'What needs you today.'],
+    jobs: ['Jobs', 'Every brand job, from brief to paid.'],
+    brands: ['Brands', 'The brands you work with, and who reviews their videos.'],
+    creators: ['Creators', 'Approve new sign-ups, rate creators and keep private notes.'],
+    review: ['Review', 'Videos waiting for approval. The brand can review too; whoever goes first decides.'],
+    deals: ['Offers', 'Every offer and where it stands.'],
+    payouts: ['Payouts', 'Approved work to pay, and what you’ve paid.'],
     posts: ['Opportunities', 'Open briefs and updates every creator sees.'],
   };
 
@@ -40,7 +44,7 @@
     };
     if (!sb) return gate('Not set up yet', 'Add SUPABASE_URL and SUPABASE_ANON_KEY in Vercel, then reload this page.');
 
-    let { data: sess } = await sb.auth.getSession();
+    const { data: sess } = await sb.auth.getSession();
     if (!sess.session) {
       const g = gate('Team log in', 'For the Mavan team only.', `
         <form class="auth-form" id="admin-login" novalidate style="text-align:left">
@@ -68,26 +72,25 @@
     }
 
     const user = sess.session.user;
-    const state = { creators: [], deals: [], posts: [], interests: [], q: '', filter: 'all' };
+    const state = {
+      creators: [], notes: [], brands: [], jobs: [], matches: [], deals: [], items: [], subs: [], msgs: [], posts: [], interests: [],
+      q: '', filter: 'all', matchInfo: {},
+    };
 
     async function load() {
-      const [c, d, p, i] = await Promise.all([
-        sb.from('creators').select('*').order('created_at', { ascending: false }),
-        sb.from('deals').select('*').order('created_at', { ascending: false }),
-        sb.from('posts').select('*').order('created_at', { ascending: false }),
-        sb.from('interests').select('*'),
+      const q = (t, order = 'created_at', asc = false) => sb.from(t).select('*').order(order, { ascending: asc });
+      const res = await Promise.all([
+        q('creators'), sb.from('creator_notes').select('*'), q('brands', 'name', true), q('campaigns'), sb.from('campaign_matches').select('*').order('score', { ascending: false }),
+        q('deals'), q('deal_items', 'position', true), q('submissions', 'version'), q('deal_messages', 'created_at', true), q('posts'), sb.from('interests').select('*'),
       ]);
-      const err = c.error || d.error || p.error || i.error;
-      if (err) throw err;
-      state.creators = c.data;
-      state.deals = d.data;
-      state.posts = p.data;
-      state.interests = i.data;
+      const err = res.find((r) => r.error);
+      if (err) throw err.error;
+      [state.creators, state.notes, state.brands, state.jobs, state.matches, state.deals, state.items, state.subs, state.msgs, state.posts, state.interests] = res.map((r) => r.data || []);
     }
     try {
       await load();
     } catch (err) {
-      return gate('Couldn’t load', esc(friendly(err)));
+      return gate('Couldn’t load', esc(friendly(err)) + '<br><small>If you just updated the site, run the latest supabase/creators.sql in Supabase.</small>');
     }
 
     boot.hidden = true;
@@ -96,15 +99,116 @@
     $$('[data-me-email]').forEach((el) => (el.textContent = user.email));
     $$('[data-me-initial]').forEach((el) => (el.textContent = initials('', user.email)));
 
+    /* ---------- lookups ---------- */
     const creatorById = (id) => state.creators.find((c) => c.id === id) || {};
-    const who = (c) => `<div class="who"><span class="app-ava">${esc(initials(c.full_name, c.email))}</span><div><b>${esc(c.full_name || '(no name)')}</b><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></div></div>`;
-    const empty = (ico, title, text) => `<div class="empty"><span class="empty-ico">${icon(ico)}</span><b>${title}</b><p>${text}</p></div>`;
+    const noteOf = (id) => state.notes.find((n) => n.creator_id === id) || {};
+    const brandById = (id) => state.brands.find((b) => b.id === id) || {};
+    const jobById = (id) => state.jobs.find((j) => j.id === id);
+    const dealById = (id) => state.deals.find((d) => d.id === id);
+    const itemsOf = (dealId) => state.items.filter((i) => i.deal_id === dealId);
+    const subsOf = (itemId) => state.subs.filter((s) => s.item_id === itemId);
+    const dealsOfJob = (jobId) => state.deals.filter((d) => d.campaign_id === jobId);
+    const pendingSubs = () => state.subs.filter((s) => s.status === 'pending');
+    const readyToPay = () => state.deals.filter((d) => d.status === 'completed');
 
+    const who = (c, small = '') => `<div class="who"><span class="app-ava">${esc(initials(c.full_name, c.email))}</span><div><b>${esc(c.full_name || '(no name)')}</b>${small || (c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '')}</div></div>`;
+    const logo = (name) => `<span class="brand-logo" aria-hidden="true">${esc(initials(name))}</span>`;
+    const empty = (ico, title, text, action = '') => `<div class="empty"><span class="empty-ico">${icon(ico)}</span><b>${title}</b><p>${text}</p>${action}</div>`;
+    const stars = (n) => (n ? `<span class="stars" aria-label="${n} out of 5">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>` : '');
+    const progress = (d) => {
+      const list = itemsOf(d.id);
+      if (!list.length) return '';
+      const ok = list.filter((i) => i.status === 'approved').length;
+      return `<div class="vprogress vprogress--sm"><div class="vprogress-bar"><i style="width:${Math.round((ok / list.length) * 100)}%"></i></div><small>${ok}/${list.length} approved</small></div>`;
+    };
+    // What Mavan keeps on a job: the brand budget minus creator fees on live offers
+    const jobMoney = (j) => {
+      const fees = dealsOfJob(j.id).filter((d) => LIVE_DEAL.includes(d.status) && d.currency === j.currency).reduce((s, d) => s + Number(d.fee || 0), 0);
+      const planned = fees || Number(j.creator_fee || 0) * Number(j.creator_count || 1);
+      return { budget: Number(j.brand_budget || 0), fees, planned, margin: Number(j.brand_budget || 0) - planned };
+    };
+
+    /* =====================================================================
+       Views
+       ===================================================================== */
     const views = {
+      overview() {
+        const pend = pendingSubs();
+        const pay = readyToPay();
+        const waiting = state.creators.filter((c) => c.status === 'pending');
+        const activeJobs = state.jobs.filter((j) => ['open', 'active'].includes(j.status));
+        const stale = state.deals.filter((d) => d.status === 'offered' && Date.now() - new Date(d.created_at) > 3 * 86400000);
+        const short = activeJobs.filter((j) => dealsOfJob(j.id).filter((d) => LIVE_DEAL.includes(d.status) && d.status !== 'offered').length < j.creator_count);
+        const late = state.items.filter((i) => {
+          const d = dealById(i.deal_id);
+          const due = i.due_date || (d && d.due_date);
+          return d && ['accepted', 'changes'].includes(d.status) && ['todo', 'changes'].includes(i.status) && due && daysLeft(due) < 0;
+        });
+        const margin = activeJobs.concat(state.jobs.filter((j) => j.status === 'done')).map((j) => ({ fee: jobMoney(j).margin, currency: j.currency }));
+        const att = [
+          [pend.length, 'i-play', `${pend.length} video${pend.length === 1 ? '' : 's'} waiting for review`, '#review'],
+          [pay.length, 'i-wallet', `${pay.length} creator${pay.length === 1 ? '' : 's'} ready to be paid (${totals(pay)})`, '#payouts'],
+          [waiting.length, 'i-users', `${waiting.length} new creator${waiting.length === 1 ? '' : 's'} to approve`, '#creators'],
+          [late.length, 'i-clock', `${late.length} video${late.length === 1 ? ' is' : 's are'} late`, '#deals'],
+          [stale.length, 'i-inbox', `${stale.length} offer${stale.length === 1 ? ' has' : 's have'} had no reply for 3+ days`, '#deals'],
+          [short.length, 'i-target', `${short.length} job${short.length === 1 ? ' needs' : 's need'} more creators`, '#jobs'],
+        ].filter(([n]) => n);
+        return `
+          <div class="a-stats">
+            <a class="a-stat" href="#jobs"><span class="a-stat-ico">${icon('i-briefcase')}</span><span><b>${activeJobs.length}</b><small>Live jobs</small></span></a>
+            <a class="a-stat" href="#review"><span class="a-stat-ico">${icon('i-play')}</span><span><b>${pend.length}</b><small>Videos to review</small></span></a>
+            <a class="a-stat" href="#payouts"><span class="a-stat-ico">${icon('i-wallet')}</span><span><b>${esc(totals(pay))}</b><small>Ready to pay</small></span></a>
+            <a class="a-stat" href="#creators"><span class="a-stat-ico">${icon('i-users')}</span><span><b>${state.creators.filter((c) => c.status === 'approved').length}</b><small>Approved creators</small></span></a>
+          </div>
+          <div class="grid-2">
+            <section class="card"><div class="card-head"><h2>Needs you</h2></div>
+              ${att.length ? `<div class="todo">${att.map(([, ico, t, href]) => `<a class="todo-item" href="${href}"><span class="todo-ico">${icon(ico)}</span><span><b>${esc(t)}</b></span>${icon('i-arrow')}</a>`).join('')}</div>` : empty('i-check', 'All caught up', 'Nothing is waiting on you right now.')}
+            </section>
+            <section class="card"><div class="card-head"><h2>Money on live and done jobs</h2></div>
+              <div class="money-row money-row--stack">
+                <div class="money"><small>Brand budgets</small><b>${esc(totals(activeJobs.concat(state.jobs.filter((j) => j.status === 'done')).map((j) => ({ fee: j.brand_budget, currency: j.currency }))))}</b></div>
+                <div class="money"><small>Creator fees</small><b>${esc(totals(activeJobs.concat(state.jobs.filter((j) => j.status === 'done')).map((j) => ({ fee: jobMoney(j).planned, currency: j.currency }))))}</b></div>
+                <div class="money money--dark"><small>Mavan keeps</small><b>${esc(totals(margin))}</b></div>
+              </div>
+            </section>
+          </div>
+          <section class="card"><div class="card-head"><h2>Live jobs</h2><a href="#jobs">All jobs</a></div>
+            ${activeJobs.length ? `<div class="jobs">${activeJobs.slice(0, 4).map(jobCard).join('')}</div>` : empty('i-briefcase', 'No live jobs', 'Add a brand, then create a job with a brief for each video.', `<a class="a-btn a-btn--accent a-btn--sm" href="#job/new">${icon('i-plus')}New job</a>`)}
+          </section>`;
+      },
+
+      jobs() {
+        const order = ['open', 'active', 'draft', 'done', 'cancelled'];
+        const list = [...state.jobs].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+        return `
+          <div class="toolbar"><a class="a-btn a-btn--accent" href="#job/new">${icon('i-plus')}New job</a>${state.brands.length ? '' : '<span class="offer-note">Add a brand first.</span>'}</div>
+          ${list.length ? `<div class="jobs">${list.map(jobCard).join('')}</div>` : empty('i-briefcase', 'No jobs yet', 'A job is one brand brief: who you need, the money, the dates and a brief for every video. AI then finds the best creators for it.')}`;
+      },
+
+      brands() {
+        return `
+          <div class="toolbar"><button type="button" class="a-btn a-btn--accent" data-brand="">${icon('i-plus')}New brand</button></div>
+          <section class="card">
+            ${state.brands.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Brand</th><th>Contact</th><th>Video reviewers</th><th>Jobs</th><th></th></tr></thead><tbody>${state.brands
+              .map((b) => {
+                const jobs = state.jobs.filter((j) => j.brand_id === b.id);
+                const site = safeUrl(b.website);
+                return `<tr data-brand-row="${esc(b.id)}">
+                  <td><div class="who">${logo(b.name)}<div><b>${esc(b.name)}</b><small>${esc([b.industry, b.city].filter(Boolean).join(' · '))}${site ? ` · <a href="${esc(site)}" target="_blank" rel="noopener noreferrer">Website ↗</a>` : ''}</small></div></div></td>
+                  <td>${esc(b.contact_name || '-')}<small>${esc(b.contact_email)}</small></td>
+                  <td>${b.review_emails.length ? b.review_emails.map((e) => `<small>${esc(e)}</small>`).join('') : '<small>None yet. You review for them.</small>'}</td>
+                  <td>${jobs.length}<small>${jobs.filter((j) => ['open', 'active'].includes(j.status)).length} live</small></td>
+                  <td class="row-actions"><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-brand="${esc(b.id)}">Edit</button><a class="a-btn a-btn--dark a-btn--sm" href="#job/new?brand=${esc(b.id)}">New job</a></td>
+                </tr>`;
+              })
+              .join('')}</tbody></table></div>` : empty('i-layers', 'No brands yet', 'Add the brands you work with. Add a reviewer email and they can approve videos themselves at mavan.app/partners/brands/review/.')}
+          </section>`;
+      },
+
       creators() {
         const q = state.q.toLowerCase();
         const list = state.creators.filter(
-          (c) => (state.filter === 'all' || c.status === state.filter) && (!q || [c.full_name, c.email, c.niche, c.city, c.platform].join(' ').toLowerCase().includes(q))
+          (c) => (state.filter === 'all' || c.status === state.filter) && (!q || [c.full_name, c.email, c.niche, c.city, c.platform, (noteOf(c.id).tags || []).join(' ')].join(' ').toLowerCase().includes(q))
         );
         const n = (s) => state.creators.filter((c) => c.status === s).length;
         return `
@@ -112,55 +216,87 @@
             <div class="a-stat"><span class="a-stat-ico">${icon('i-users')}</span><span><b>${state.creators.length}</b><small>Creators</small></span></div>
             <div class="a-stat"><span class="a-stat-ico">${icon('i-clock')}</span><span><b>${n('pending')}</b><small>Waiting for review</small></span></div>
             <div class="a-stat"><span class="a-stat-ico">${icon('i-check')}</span><span><b>${n('approved')}</b><small>Approved</small></span></div>
-            <div class="a-stat"><span class="a-stat-ico">${icon('i-briefcase')}</span><span><b>${state.deals.filter((d) => ['offered', 'accepted', 'submitted'].includes(d.status)).length}</b><small>Open offers</small></span></div>
+            <div class="a-stat"><span class="a-stat-ico">${icon('i-briefcase')}</span><span><b>${state.deals.filter((d) => OPEN_DEAL.includes(d.status)).length}</b><small>Open offers</small></span></div>
           </div>
           <section class="card">
             <div class="admin-tools">
-              <input type="search" placeholder="Search name, email, niche, city" value="${esc(state.q)}" data-q aria-label="Search creators">
+              <input type="search" placeholder="Search name, email, niche, city, tag" value="${esc(state.q)}" data-q aria-label="Search creators">
               <select data-filter aria-label="Filter by status">
                 ${['all', 'pending', 'approved', 'paused'].map((s) => `<option value="${s}"${s === state.filter ? ' selected' : ''}>${s === 'all' ? 'All statuses' : CREATOR_STATUS[s][0]}</option>`).join('')}
               </select>
             </div>
-            ${list.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Platform</th><th>Audience</th><th>Niche · based in</th><th>Joined</th><th>Status</th><th></th></tr></thead><tbody>${list
+            ${list.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Platform</th><th>Niche · based in</th><th>Track record</th><th>Status</th><th></th></tr></thead><tbody>${list
               .map((c) => {
                 const link = safeUrl(c.profile_url);
+                const note = noteOf(c.id);
+                const done = state.deals.filter((d) => d.creator_id === c.id && ['completed', 'paid'].includes(d.status)).length;
                 return `<tr data-creator="${esc(c.id)}">
                   <td>${who(c)}</td>
-                  <td>${esc(c.platform || '-')}${link ? `<small><a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-ink)">Profile ↗</a></small>` : ''}</td>
-                  <td>${esc(c.audience || '-')}</td>
+                  <td>${esc(c.platform || '-')} · ${esc(c.audience || '?')}${link ? `<small><a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-ink)">Profile ↗</a></small>` : ''}</td>
                   <td>${esc(c.niche || '-')}<small>${esc(c.city)}</small></td>
-                  <td>${esc(fmtDate(c.created_at))}</td>
-                  <td><select data-creator-status aria-label="Status">${Object.entries(CREATOR_STATUS).map(([v, [t]]) => `<option value="${v}"${v === c.status ? ' selected' : ''}>${t}</option>`).join('')}</select></td>
-                  <td><button type="button" class="a-btn a-btn--dark a-btn--sm" data-new-deal="${esc(c.id)}">Send offer</button></td>
+                  <td>${stars(note.rating) || '<small>Not rated</small>'}<small>${done} done${(note.tags || []).length ? ` · ${esc(note.tags.join(', '))}` : ''}</small></td>
+                  <td><select data-creator-status aria-label="Status">${Object.entries(CREATOR_STATUS).map(([v, [t]]) => `<option value="${v}"${v === c.status ? ' selected' : ''}>${t}</option>`).join('')}</select><small>Joined ${esc(fmtDate(c.created_at))}</small></td>
+                  <td class="row-actions"><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-notes="${esc(c.id)}">Notes</button><button type="button" class="a-btn a-btn--dark a-btn--sm" data-new-deal="${esc(c.id)}">Offer</button></td>
                 </tr>`;
               })
               .join('')}</tbody></table></div>` : empty('i-users', 'No creators here yet', 'New sign-ups appear here, and you get an email for each one.')}
           </section>`;
       },
 
+      review() {
+        const list = pendingSubs().sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+        if (!list.length) return empty('i-check', 'Nothing to review', 'New videos show up here, and you get an email for each one.');
+        return `<div class="review-list">${list.map((s) => reviewCard(s)).join('')}</div>`;
+      },
+
       deals() {
         return `
-          <div><button type="button" class="a-btn a-btn--accent" data-new-deal="">${icon('i-plus')}New offer</button></div>
+          <div class="toolbar"><button type="button" class="a-btn a-btn--accent" data-new-deal="">${icon('i-plus')}Quick offer</button><span class="offer-note">For a full brief and AI matching, create a job instead.</span></div>
           <section class="card">
-            ${state.deals.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Offer</th><th>Due</th><th class="num">Fee</th><th>Status</th></tr></thead><tbody>${state.deals
+            ${state.deals.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Offer</th><th>Progress</th><th class="num">Fee</th><th>Status</th></tr></thead><tbody>${state.deals
               .map((d) => {
                 const c = creatorById(d.creator_id);
-                const link = safeUrl(d.submission_url);
+                const unread = state.msgs.filter((m) => m.deal_id === d.id).slice(-1)[0];
                 return `<tr data-deal="${esc(d.id)}">
                   <td>${who(c)}</td>
-                  <td><b>${esc(d.brand_name)}</b> · ${esc(d.title)}<small>${esc(d.deliverables)}${d.creator_note ? ` · Note: “${esc(d.creator_note)}”` : ''}</small>${link ? `<small><a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-ink)">Submitted content ↗</a></small>` : ''}</td>
-                  <td>${esc(fmtDate(d.due_date) || '-')}</td>
+                  <td><a href="#deal/${esc(d.id)}"><b>${esc(d.brand_name)}</b> · ${esc(d.title)}</a><small>${esc(d.deliverables)}${d.due_date ? ` · due ${esc(fmtDate(d.due_date))}` : ''}</small>${unread && !unread.from_team ? `<small class="new-msg">${icon('i-mail')}New message</small>` : ''}</td>
+                  <td>${progress(d) || '<small>-</small>'}</td>
                   <td class="num">${esc(money(d.fee, d.currency))}</td>
                   <td><select data-deal-status aria-label="Status">${Object.entries(DEAL_STATUS).map(([v, [t]]) => `<option value="${v}"${v === d.status ? ' selected' : ''}>${t}</option>`).join('')}</select><small>${esc(ago(d.updated_at))}</small></td>
                 </tr>`;
               })
-              .join('')}</tbody></table></div>` : empty('i-briefcase', 'No offers yet', 'Send your first offer to an approved creator. They get an email straight away.')}
+              .join('')}</tbody></table></div>` : empty('i-briefcase', 'No offers yet', 'Create a job and let AI pick the creators, or send a quick offer.')}
           </section>`;
+      },
+
+      payouts() {
+        const due = readyToPay();
+        const paid = state.deals.filter((d) => d.status === 'paid').sort((a, b) => new Date(b.paid_at || b.updated_at) - new Date(a.paid_at || a.updated_at));
+        return `
+          <div class="money-row">
+            <div class="money money--dark"><small>To pay now</small><b>${esc(totals(due))}</b></div>
+            <div class="money"><small>Paid so far</small><b>${esc(totals(paid))}</b></div>
+            <div class="money"><small>Still in progress</small><b>${esc(totals(state.deals.filter((d) => ['accepted', 'submitted', 'changes'].includes(d.status))))}</b></div>
+          </div>
+          <section class="card"><div class="card-head"><h2>Ready to pay</h2></div>
+            ${due.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Offer</th><th>Pay to</th><th class="num">Amount</th><th></th></tr></thead><tbody>${due
+              .map((d) => {
+                const c = creatorById(d.creator_id);
+                return `<tr data-deal="${esc(d.id)}"><td>${who(c)}</td><td><a href="#deal/${esc(d.id)}">${esc(d.brand_name)} · ${esc(d.title)}</a><small>Approved ${esc(fmtDate(d.completed_at || d.updated_at))}</small></td>
+                  <td>${c.payout_method ? `${esc(c.payout_method)}<small>${esc(c.payout_details)}</small>` : '<small class="warn-text">Not set. Ask the creator.</small>'}</td>
+                  <td class="num"><b>${esc(money(d.fee, d.currency))}</b></td>
+                  <td><button type="button" class="a-btn a-btn--accent a-btn--sm" data-pay="${esc(d.id)}">${icon('i-check')}Mark paid</button></td></tr>`;
+              })
+              .join('')}</tbody></table></div>` : empty('i-wallet', 'Nothing to pay', 'When every video in an offer is approved, it shows up here.')}
+          </section>
+          ${paid.length ? `<section class="card"><div class="card-head"><h2>Paid</h2></div><div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Offer</th><th>Paid</th><th>Reference</th><th class="num">Amount</th></tr></thead><tbody>${paid
+            .map((d) => `<tr><td>${who(creatorById(d.creator_id))}</td><td><a href="#deal/${esc(d.id)}">${esc(d.brand_name)} · ${esc(d.title)}</a></td><td>${esc(fmtDate(d.paid_at || d.updated_at))}</td><td>${esc(d.payout_ref || '-')}</td><td class="num">${esc(money(d.fee, d.currency))}</td></tr>`)
+            .join('')}</tbody></table></div></section>` : ''}`;
       },
 
       posts() {
         return `
-          <div><button type="button" class="a-btn a-btn--accent" data-new-post>${icon('i-plus')}New post</button></div>
+          <div class="toolbar"><button type="button" class="a-btn a-btn--accent" data-new-post>${icon('i-plus')}New post</button></div>
           ${state.posts.length ? `<div class="opps">${state.posts
             .map((p) => {
               const fans = state.interests.filter((i) => i.post_id === p.id).map((i) => creatorById(i.creator_id));
@@ -180,64 +316,523 @@
       },
     };
 
-    let current = 'creators';
-    function render(view) {
-      if (!views[view]) view = 'creators';
-      current = view;
-      const [title, sub] = VIEWS[view];
-      $('#view-title').innerHTML = `${title}<small>${sub}</small>`;
-      $('#view-title-m').innerHTML = `${title}<small>${sub}</small>`;
-      $$('[data-view]').forEach((a) => (a.dataset.view === view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
-      $('#view').innerHTML = views[view]();
-      const pending = state.creators.filter((c) => c.status === 'pending').length;
-      $$('[data-count="creators"]').forEach((el) => {
-        el.textContent = pending;
-        el.hidden = !pending;
-      });
-      document.title = `${title} | Mavan admin`;
+    /* ---------- pieces ---------- */
+    function jobCard(j) {
+      const b = brandById(j.brand_id);
+      const deals = dealsOfJob(j.id).filter((d) => LIVE_DEAL.includes(d.status));
+      const yes = deals.filter((d) => d.status !== 'offered').length;
+      const items = deals.flatMap((d) => itemsOf(d.id));
+      const ok = items.filter((i) => i.status === 'approved').length;
+      const toReview = deals.flatMap((d) => state.subs.filter((s) => s.deal_id === d.id && s.status === 'pending')).length;
+      return `<a class="jcard" href="#job/${esc(j.id)}">
+        <div class="jcard-top">${logo(b.name)}<div><small>${esc(b.name || 'Brand')}</small><h3>${esc(j.title)}</h3></div>${pill(JOB_STATUS, j.status)}</div>
+        <div class="jcard-stats">
+          <span><b>${yes}/${j.creator_count}</b><small>creators</small></span>
+          <span><b>${(j.items || []).length}</b><small>video${(j.items || []).length === 1 ? '' : 's'} each</small></span>
+          <span><b>${items.length ? `${ok}/${items.length}` : '-'}</b><small>approved</small></span>
+          <span><b>${j.post_by ? esc(fmtDate(j.post_by, { month: 'short', day: 'numeric' })) : '-'}</b><small>post by</small></span>
+        </div>
+        ${toReview ? `<span class="jcard-flag">${icon('i-play')}${toReview} to review</span>` : ''}
+      </a>`;
     }
-    const route = () => render(location.hash.replace('#', '') || 'creators');
-    window.addEventListener('hashchange', route);
-    route();
+
+    function reviewCard(s) {
+      const d = dealById(s.deal_id) || {};
+      const i = state.items.find((x) => x.id === s.item_id) || {};
+      const c = creatorById(s.creator_id);
+      const older = subsOf(i.id).filter((x) => x.id !== s.id && x.status !== 'pending');
+      return `<article class="card review" data-sub-card="${esc(s.id)}">
+        <div class="review-head">${who(c, `<small>${esc(d.brand_name)} · <a href="#deal/${esc(d.id)}">${esc(d.title)}</a></small>`)}<div class="review-what"><b>${esc(i.title)}</b><small>${itemMeta(i)}</small></div></div>
+        <div class="review-grid">
+          <div>${versionHtml(s)}</div>
+          <div class="review-side">
+            <details class="vbrief-body"><summary>The brief for this video</summary>${briefHtml(i)}</details>
+            ${older.length ? `<details class="vold"><summary>Earlier versions (${older.length})</summary>${older.map((x) => versionHtml(x)).join('')}</details>` : ''}
+            <div class="review-actions">
+              <button type="button" class="a-btn a-btn--accent" data-review="approve" data-sub="${esc(s.id)}">${icon('i-check')}Approve</button>
+              <button type="button" class="a-btn a-btn--ghost" data-review="changes" data-sub="${esc(s.id)}">Ask for changes</button>
+            </div>
+          </div>
+        </div>
+      </article>`;
+    }
+
+    /* ---------- job: detail ---------- */
+    function jobView(id) {
+      const j = jobById(id);
+      if (!j) return empty('i-briefcase', 'Job not found', 'It may have been deleted.', '<a class="a-btn a-btn--dark a-btn--sm" href="#jobs">All jobs</a>');
+      const b = brandById(j.brand_id);
+      const m = jobMoney(j);
+      const deals = dealsOfJob(j.id);
+      const info = state.matchInfo[j.id] || {};
+      const offered = new Set(deals.filter((d) => !['declined', 'cancelled'].includes(d.status)).map((d) => d.creator_id));
+      const matches = state.matches.filter((x) => x.campaign_id === j.id && !offered.has(x.creator_id));
+      const source = matches[0] && matches[0].source;
+      const want = Math.max(0, j.creator_count - deals.filter((d) => LIVE_DEAL.includes(d.status)).length);
+      const facts = [
+        ['Brand pays', j.brand_budget > 0 ? money(j.brand_budget, j.currency) : '-'],
+        ['Fee per creator', j.creator_fee > 0 ? money(j.creator_fee, j.currency) : '-'],
+        ['Mavan keeps', j.brand_budget > 0 ? `${money(m.margin, j.currency)}${m.fees ? '' : ' (planned)'}` : '-'],
+        ['Creators', `${j.creator_count}`],
+        ['Reply by', fmtDate(j.respond_by) || '-'],
+        ['Drafts due', fmtDate(j.draft_due) || '-'],
+        ['Post by', fmtDate(j.post_by) || '-'],
+        ['Usage rights', j.usage_rights || '-'],
+      ];
+      const want_ = [j.niches.join(', '), j.platforms.join(', '), j.audience_sizes.join(', '), j.location].filter(Boolean).join(' · ');
+      return `
+        <a class="back-link" href="#jobs">${icon('i-arrow')}All jobs</a>
+        <section class="deal-hero">
+          ${logo(b.name)}
+          <div class="deal-hero-main"><small>${esc(b.name)}</small><h2>${esc(j.title)}</h2><div class="deal-hero-pills">${pill(JOB_STATUS, j.status)}${want_ ? `<span class="a-pill a-pill--plain">${esc(want_)}</span>` : ''}</div></div>
+          <div class="deal-hero-actions">
+            <select data-job-status aria-label="Job status">${Object.entries(JOB_STATUS).map(([v, [t]]) => `<option value="${v}"${v === j.status ? ' selected' : ''}>${t}</option>`).join('')}</select>
+            <a class="a-btn a-btn--ghost a-btn--sm" href="#job/${esc(j.id)}/edit">Edit job</a>
+          </div>
+        </section>
+        <div class="deal-grid">
+          <div class="deal-main">
+            <section class="card match" id="matches">
+              <div class="card-head"><h2>${icon('i-sparkle')}Best creators for this job</h2>${source ? `<span class="a-pill ${source === 'ai' ? 'a-pill--accent' : 'a-pill--plain'}">${source === 'ai' ? 'Ranked by AI' : 'Points score'}</span>` : ''}</div>
+              ${info.note ? `<div class="a-msg a-msg--warn">${icon('i-bell')}<span>${esc(info.note)}</span></div>` : ''}
+              ${
+                info.busy
+                  ? `<div class="match-busy"><span class="a-spin"></span><div><b>Finding the best creators…</b><small>Reading the brief and every approved creator. This takes up to a minute.</small></div></div>`
+                  : matches.length
+                    ? `<form data-send-offers novalidate>
+                        <ol class="match-list">${matches
+                          .map((x, k) => {
+                            const c = creatorById(x.creator_id);
+                            const note = noteOf(c.id);
+                            const link = safeUrl(c.profile_url);
+                            return `<li class="match-row">
+                              <label class="match-pick"><input type="checkbox" name="pick" value="${esc(c.id)}"${k < want ? ' checked' : ''}><span class="sr-only">Pick ${esc(c.full_name)}</span></label>
+                              <div class="match-score" style="--s:${x.score}"><b>${x.score}</b></div>
+                              <div class="match-main">
+                                <div class="match-who"><b>${esc(c.full_name || c.email)}</b>${stars(note.rating)}<small>${esc([c.niche, `${c.platform} ${c.audience}`.trim(), c.city].filter(Boolean).join(' · '))}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Profile ↗</a>` : ''}</small></div>
+                                <p>${esc(x.reasons)}</p>
+                                ${x.angle ? `<p class="match-angle">${icon('i-sparkle')}<span><b>Idea:</b> ${esc(x.angle)}</span></p>` : ''}
+                                ${x.concerns ? `<p class="match-concern">${icon('i-x-circle')}<span>${esc(x.concerns)}</span></p>` : ''}
+                              </div>
+                            </li>`;
+                          })
+                          .join('')}</ol>
+                        <div class="match-foot">
+                          <div class="field"><label for="mf">Fee per creator (${esc(j.currency)})</label><input id="mf" name="fee" type="number" min="0" step="1" value="${esc(Number(j.creator_fee) || 0)}"></div>
+                          <div class="a-msg a-msg--bad" data-error role="alert" hidden></div>
+                          <button class="a-btn a-btn--accent" type="submit" ${['done', 'cancelled'].includes(j.status) ? 'disabled' : ''}>${icon('i-arrow')}Send offer to picked creators</button>
+                          <button class="a-btn a-btn--ghost a-btn--sm" type="button" data-match="${esc(j.id)}">Run again</button>
+                        </div>
+                      </form>`
+                    : `<div class="match-empty"><p>${(j.items || []).length ? 'AI reads the brief and every approved creator, then ranks who fits best and why.' : 'Add the videos to the brief first so creators know exactly what to make.'}</p>
+                        <button type="button" class="a-btn a-btn--accent" data-match="${esc(j.id)}">${icon('i-sparkle')}Find the best creators</button></div>`
+              }
+            </section>
+
+            <section class="card"><div class="card-head"><h2>Creators on this job</h2><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-job-offer="${esc(j.id)}">${icon('i-plus')}Add a creator</button></div>
+              ${deals.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Status</th><th>Videos</th><th class="num">Fee</th></tr></thead><tbody>${deals
+                .map((d) => `<tr><td>${who(creatorById(d.creator_id))}</td><td>${pill(DEAL_STATUS, d.status)}<small>${esc(ago(d.updated_at))}</small></td><td>${progress(d) || '-'}<small><a href="#deal/${esc(d.id)}">Open offer</a></small></td><td class="num">${esc(money(d.fee, d.currency))}</td></tr>`)
+                .join('')}</tbody></table></div>` : '<p class="offer-note">No offers sent yet. Pick creators above.</p>'}
+            </section>
+
+            <section class="card"><div class="card-head"><h2>The brief</h2></div>
+              ${j.goal ? `<div class="prose">${M.linkify(j.goal)}</div>` : ''}
+              ${j.product || j.key_message ? `<dl class="kv">${j.product ? `<div><dt>Product</dt><dd>${esc(j.product)}</dd></div>` : ''}${j.key_message ? `<div><dt>Key message</dt><dd>${lines(j.key_message)}</dd></div>` : ''}</dl>` : ''}
+              ${(j.items || []).length ? `<div class="vlist vlist--plain">${j.items
+                .map((it, k) => `<article class="vbrief"><header class="vbrief-head"><span class="vbrief-num">${k + 1}<small>/${j.items.length}</small></span><div><h3>${esc(it.title || `Video ${k + 1}`)}</h3><div class="vbrief-meta">${itemMeta(it)}</div></div></header><details class="vbrief-body"><summary>Brief</summary>${briefHtml(it)}</details></article>`)
+                .join('')}</div>` : '<p class="offer-note">No videos in this brief yet. <a href="#job/' + esc(j.id) + '/edit">Add them</a>.</p>'}
+            </section>
+          </div>
+          <aside class="deal-side">
+            <section class="card deal-facts"><dl>${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></section>
+            <section class="card"><div class="card-head"><h2>Brand reviewers</h2></div>
+              ${b.review_emails && b.review_emails.length ? `<p class="offer-note">${b.review_emails.map(esc).join('<br>')}</p><p class="offer-note">They get an email for each new video and approve it at mavan.app/partners/brands/review/.</p>` : '<p class="offer-note">No reviewer yet, so you approve videos for this brand.</p>'}
+              <button type="button" class="a-btn a-btn--ghost a-btn--sm" data-brand="${esc(b.id)}">Edit brand</button>
+            </section>
+          </aside>
+        </div>`;
+    }
+
+    /* ---------- job: create / edit ---------- */
+    const chips = (name, list, chosen) =>
+      `<div class="chip-list">${list.map((v) => `<label class="chip"><input type="checkbox" name="${name}" value="${esc(v)}"${chosen.includes(v) ? ' checked' : ''}><span>${esc(v)}</span></label>`).join('')}</div>`;
+    const opts = (list, cur) => list.map((v) => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('');
+
+    function itemEditor(it = {}, k = 0) {
+      const f = (key, label, ph, rows = 2, max = 2000) =>
+        `<div class="field full"><label>${label}</label><textarea data-k="${key}" rows="${rows}" maxlength="${max}" placeholder="${esc(ph)}">${esc(it[key] || '')}</textarea></div>`;
+      return `<article class="item-ed" data-item>
+        <header><span class="vbrief-num" data-num>${k + 1}</span><b data-item-title>${esc(it.title || 'New video')}</b><span class="spacer"></span>
+          <button type="button" class="a-btn a-btn--ghost a-btn--sm" data-item-copy>Duplicate</button>
+          <button type="button" class="a-btn a-btn--ghost a-btn--sm" data-item-remove aria-label="Remove video">Remove</button></header>
+        <div class="form-grid form-grid--4">
+          <div class="field"><label>Format</label><select data-k="format">${opts(FORMATS, it.format || 'Reel')}</select></div>
+          <div class="field span-3"><label>Video title</label><input data-k="title" maxlength="160" value="${esc(it.title || '')}" placeholder="e.g. First-sip reaction"></div>
+          <div class="field"><label>Length</label><input data-k="length" maxlength="40" value="${esc(it.length || '')}" placeholder="30–45 sec"></div>
+          <div class="field"><label>Shape</label><select data-k="aspect"><option value="">Any</option>${opts(ASPECTS, it.aspect || '')}</select></div>
+          <div class="field span-2"><label>Due date <span class="opt">(optional)</span></label><input data-k="due_date" type="date" value="${esc(it.due_date || '')}"></div>
+          ${f('hook', 'Hook (first 3 seconds)', 'How the video should open to stop the scroll', 2, 600)}
+          ${f('talking_points', 'What to say', 'Key points, in the creator’s own words', 3)}
+          ${f('shots', 'Shots to film', 'Scene by scene: e.g. 1. Walk in  2. Close-up of the drink  3. First sip reaction', 3)}
+          ${f('must_include', 'Must include', 'Product on screen, @mentions, link, discount code, call to action', 2, 1000)}
+          ${f('avoid', 'Please avoid', 'Competitor brands, claims, music with lyrics…', 2, 1000)}
+          ${f('caption', 'Caption, tags and links', 'Caption idea, hashtags, accounts to tag', 2, 1000)}
+          ${f('examples', 'Examples we like', 'Links to reference videos', 2, 1000)}
+          ${f('music', 'Music and sound', 'Trending sound, voiceover, no music…', 1, 300)}
+        </div>
+      </article>`;
+    }
+
+    function jobEditor(id, brandId = '') {
+      const j = id ? jobById(id) : null;
+      if (id && !j) return empty('i-briefcase', 'Job not found', '');
+      if (!state.brands.length) {
+        return empty('i-layers', 'Add a brand first', 'Every job belongs to a brand.', `<button type="button" class="a-btn a-btn--accent" data-brand="">${icon('i-plus')}New brand</button>`);
+      }
+      const v = j || { brand_id: brandId, title: '', goal: '', product: '', key_message: '', platforms: [], niches: [], audience_sizes: [], location: '', creator_count: 1, brand_budget: '', creator_fee: '', currency: 'CAD', respond_by: '', draft_due: '', post_by: '', usage_rights: 'Organic posting on the creator’s account. The brand may share and repost for 90 days.', items: [{ format: 'Reel', aspect: '9:16' }], status: 'open' };
+      return `
+        <a class="back-link" href="${j ? `#job/${esc(j.id)}` : '#jobs'}">${icon('i-arrow')}${j ? 'Back to the job' : 'All jobs'}</a>
+        <form class="job-form" id="job-form" data-id="${esc(j ? j.id : '')}" novalidate>
+          <section class="card"><div class="card-head"><h2>1. The job</h2></div>
+            <div class="form-grid">
+              <div class="field"><label for="jb">Brand</label><select id="jb" name="brand_id" required><option value="">Choose a brand</option>${state.brands.map((b) => `<option value="${esc(b.id)}"${b.id === v.brand_id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
+              <div class="field"><label for="jt">Job title</label><input id="jt" name="title" maxlength="160" required value="${esc(v.title)}" placeholder="e.g. Winter menu launch"></div>
+              <div class="field full"><label for="jg">What the brand wants</label><textarea id="jg" name="goal" rows="4" maxlength="3000" placeholder="The goal, the story, the feeling. Creators read this first.">${esc(v.goal)}</textarea></div>
+              <div class="field"><label for="jp">Product or service</label><input id="jp" name="product" maxlength="300" value="${esc(v.product)}" placeholder="e.g. Maple latte"></div>
+              <div class="field"><label for="jk">Key message</label><input id="jk" name="key_message" maxlength="1000" value="${esc(v.key_message)}" placeholder="The one thing viewers should remember"></div>
+            </div>
+          </section>
+          <section class="card"><div class="card-head"><h2>2. Who you need</h2><small class="offer-note">AI uses this to rank creators</small></div>
+            <fieldset class="field"><legend>Niches</legend>${chips('niches', NICHES, v.niches)}</fieldset>
+            <fieldset class="field"><legend>Platforms</legend>${chips('platforms', PLATFORMS, v.platforms)}</fieldset>
+            <fieldset class="field"><legend>Audience size</legend>${chips('audience_sizes', AUDIENCES, v.audience_sizes)}</fieldset>
+            <div class="form-grid">
+              <div class="field"><label for="jl">Where should they be?</label><input id="jl" name="location" maxlength="120" value="${esc(v.location)}" placeholder="e.g. Halifax, Nova Scotia (or leave empty)"></div>
+              <div class="field"><label for="jn">How many creators?</label><input id="jn" name="creator_count" type="number" min="1" max="100" value="${esc(v.creator_count)}"></div>
+            </div>
+          </section>
+          <section class="card"><div class="card-head"><h2>3. Money and dates</h2></div>
+            <div class="form-grid form-grid--3">
+              <div class="field"><label for="jbb">Brand pays Mavan</label><input id="jbb" name="brand_budget" type="number" min="0" step="1" value="${esc(v.brand_budget)}" placeholder="Total for the job"><small class="hint">Only the team sees this.</small></div>
+              <div class="field"><label for="jcf">Fee per creator</label><input id="jcf" name="creator_fee" type="number" min="0" step="1" value="${esc(v.creator_fee)}" placeholder="What each creator gets"></div>
+              <div class="field"><label for="jc">Currency</label><select id="jc" name="currency">${opts(['CAD', 'USD'], v.currency)}</select></div>
+              <div class="field"><label for="jr">Creators reply by</label><input id="jr" name="respond_by" type="date" value="${esc(v.respond_by || '')}"></div>
+              <div class="field"><label for="jd">Videos due for review</label><input id="jd" name="draft_due" type="date" value="${esc(v.draft_due || '')}"></div>
+              <div class="field"><label for="jpb">Posted by</label><input id="jpb" name="post_by" type="date" value="${esc(v.post_by || '')}"></div>
+              <div class="field full"><label for="ju">Usage rights</label><input id="ju" name="usage_rights" maxlength="500" value="${esc(v.usage_rights)}"></div>
+            </div>
+            <p class="offer-note" data-margin></p>
+          </section>
+          <section class="card"><div class="card-head"><h2>4. The videos</h2><small class="offer-note">Every creator on this job makes these</small></div>
+            <div class="items" data-items>${(v.items || []).map((it, k) => itemEditor(it, k)).join('')}</div>
+            <button type="button" class="a-btn a-btn--ghost" data-item-add>${icon('i-plus')}Add a video</button>
+          </section>
+          <div class="job-save card">
+            <label class="a-check"><input type="checkbox" name="ready" ${v.status === 'draft' ? '' : 'checked'}><span>Ready: find creators for this job now</span></label>
+            <div class="a-msg a-msg--bad" data-error role="alert" hidden></div>
+            <button class="a-btn a-btn--accent" type="submit">${j ? 'Save changes' : `${icon('i-sparkle')}Save and find creators`}</button>
+            ${j && dealsOfJob(j.id).length ? '<p class="offer-note">Changes apply to new offers. Offers already sent keep their brief.</p>' : ''}
+          </div>
+        </form>`;
+    }
+
+    function readJobForm(form) {
+      const fd = new FormData(form);
+      const items = $$('[data-item]', form).map((el) => {
+        const o = {};
+        $$('[data-k]', el).forEach((f) => {
+          const val = String(f.value || '').trim();
+          if (val) o[f.dataset.k] = val;
+        });
+        return o;
+      });
+      const num = (k) => Math.max(0, Number(fd.get(k)) || 0);
+      return {
+        brand_id: fd.get('brand_id') || '',
+        title: String(fd.get('title') || '').trim(),
+        goal: String(fd.get('goal') || '').trim(),
+        product: String(fd.get('product') || '').trim(),
+        key_message: String(fd.get('key_message') || '').trim(),
+        niches: fd.getAll('niches'),
+        platforms: fd.getAll('platforms'),
+        audience_sizes: fd.getAll('audience_sizes'),
+        location: String(fd.get('location') || '').trim(),
+        creator_count: Math.min(100, Math.max(1, Math.round(Number(fd.get('creator_count')) || 1))),
+        brand_budget: num('brand_budget'),
+        creator_fee: num('creator_fee'),
+        currency: fd.get('currency') === 'USD' ? 'USD' : 'CAD',
+        respond_by: fd.get('respond_by') || null,
+        draft_due: fd.get('draft_due') || null,
+        post_by: fd.get('post_by') || null,
+        usage_rights: String(fd.get('usage_rights') || '').trim(),
+        items,
+        ready: !!fd.get('ready'),
+      };
+    }
+
+    function updateMargin(form) {
+      const v = readJobForm(form);
+      const out = $('[data-margin]', form);
+      if (!out) return;
+      if (!v.brand_budget) return (out.textContent = '');
+      const fees = v.creator_fee * v.creator_count;
+      const keep = v.brand_budget - fees;
+      out.innerHTML = `${v.creator_count} creator${v.creator_count === 1 ? '' : 's'} × ${esc(money(v.creator_fee, v.currency))} = ${esc(money(fees, v.currency))} in fees. <b style="color:${keep < 0 ? 'var(--bad, #b42318)' : 'var(--ink)'}">Mavan keeps ${esc(money(keep, v.currency))}${v.brand_budget ? ` (${Math.round((keep / v.brand_budget) * 100)}%)` : ''}.</b>`;
+    }
+
+    /* ---------- offer: detail ---------- */
+    function dealView(id) {
+      const d = dealById(id);
+      if (!d) return empty('i-inbox', 'Offer not found', '', '<a class="a-btn a-btn--dark a-btn--sm" href="#deals">All offers</a>');
+      const c = creatorById(d.creator_id);
+      const list = itemsOf(d.id);
+      const msgs = state.msgs.filter((m) => m.deal_id === d.id);
+      const job = d.campaign_id && jobById(d.campaign_id);
+      return `
+        <a class="back-link" href="${job ? `#job/${esc(job.id)}` : '#deals'}">${icon('i-arrow')}${job ? 'Back to the job' : 'All offers'}</a>
+        <section class="deal-hero">
+          ${logo(d.brand_name)}
+          <div class="deal-hero-main"><small>${esc(d.brand_name)}${job ? ` · <a href="#job/${esc(job.id)}">${esc(job.title)}</a>` : ''}</small><h2>${esc(d.title)}</h2><div class="deal-hero-pills">${pill(DEAL_STATUS, d.status)}<span class="a-pill a-pill--plain">${esc(money(d.fee, d.currency))}</span></div></div>
+          <div class="deal-hero-actions" data-deal="${esc(d.id)}">
+            <select data-deal-status aria-label="Status">${Object.entries(DEAL_STATUS).map(([v, [t]]) => `<option value="${v}"${v === d.status ? ' selected' : ''}>${t}</option>`).join('')}</select>
+            ${d.status === 'completed' ? `<button type="button" class="a-btn a-btn--accent a-btn--sm" data-pay="${esc(d.id)}">${icon('i-check')}Mark paid</button>` : ''}
+          </div>
+        </section>
+        <div class="deal-grid">
+          <div class="deal-main">
+            ${list.length ? `<section class="vlist"><div class="vlist-head"><h2>Videos</h2>${progress(d)}</div>${list
+              .map((i, k) => {
+                const subs = subsOf(i.id).sort((a, b) => b.version - a.version);
+                const latest = subs[0];
+                return `<article class="vbrief vbrief--${esc(i.status)}">
+                  <header class="vbrief-head"><span class="vbrief-num">${k + 1}<small>/${list.length}</small></span><div><h3>${esc(i.title)}</h3><div class="vbrief-meta">${itemMeta(i)}</div></div>${M.pill(ITEM_STATUS, i.status)}</header>
+                  <details class="vbrief-body"><summary>The brief for this video</summary>${briefHtml(i)}</details>
+                  ${latest ? `<div class="vversions">${versionHtml(latest)}${latest.status === 'pending' ? `<div class="review-actions"><button type="button" class="a-btn a-btn--accent a-btn--sm" data-review="approve" data-sub="${esc(latest.id)}">${icon('i-check')}Approve</button><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-review="changes" data-sub="${esc(latest.id)}">Ask for changes</button></div>` : ''}${subs.length > 1 ? `<details class="vold"><summary>Earlier versions (${subs.length - 1})</summary>${subs.slice(1).map((x) => versionHtml(x)).join('')}</details>` : ''}</div>` : '<p class="offer-note">Not sent yet.</p>'}
+                </article>`;
+              })
+              .join('')}</section>` : `<section class="card"><div class="card-head"><h2>Content</h2></div>${safeUrl(d.submission_url) ? `<a href="${esc(safeUrl(d.submission_url))}" target="_blank" rel="noopener noreferrer">${esc(d.submission_url)}</a>` : '<p class="offer-note">Nothing submitted yet.</p>'}</section>`}
+            ${d.brief ? `<section class="card"><div class="card-head"><h2>Brief</h2></div><div class="prose">${M.linkify(d.brief)}</div></section>` : ''}
+          </div>
+          <aside class="deal-side">
+            <section class="card"><div class="card-head"><h2>Creator</h2></div>${who(c)}
+              <dl class="kv kv--tight">${[['Platform', `${c.platform || '-'} · ${c.audience || '?'}`], ['Based in', c.city || '-'], ['Rates', c.rates || '-'], ['Pay to', c.payout_method ? `${c.payout_method} · ${c.payout_details}` : 'Not set'], ['Their note', d.creator_note || '-'], ['Accepted', fmtDate(d.accepted_at) || '-'], ['Paid', d.paid_at ? `${fmtDate(d.paid_at)}${d.payout_ref ? ` · ${d.payout_ref}` : ''}` : '-']]
+                .map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`)
+                .join('')}</dl>
+            </section>
+            <section class="card thread"><div class="card-head"><h2>Messages</h2></div>
+              ${msgs.length ? `<div class="thread-list">${msgs.map((m) => `<div class="msg ${m.from_team ? 'msg--me' : 'msg--team'}"><div class="msg-bubble">${lines(m.body)}</div><small>${m.from_team ? 'Mavan team' : esc(c.full_name || 'Creator')} · ${esc(ago(m.created_at))}</small></div>`).join('')}</div>` : '<p class="thread-empty">No messages yet. The creator gets an email when you write.</p>'}
+              <form class="thread-form" data-message="${esc(d.id)}" novalidate>
+                <label class="sr-only" for="msg-body">Message</label>
+                <textarea id="msg-body" name="body" maxlength="2000" rows="2" placeholder="Write to ${esc((c.full_name || 'the creator').split(' ')[0])}…" required></textarea>
+                <button class="a-btn a-btn--dark a-btn--sm" type="submit">Send</button>
+              </form>
+            </section>
+          </aside>
+        </div>`;
+    }
+
+    /* =====================================================================
+       Router
+       ===================================================================== */
+    let route = { view: 'overview', arg: '', sub: '', query: '' };
+    function render() {
+      const { view, arg, sub, query } = route;
+      let title;
+      let subtitle = '';
+      let html;
+      let nav = view;
+      if (view === 'job') {
+        nav = 'jobs';
+        if (arg === 'new' || sub === 'edit') {
+          title = arg === 'new' ? 'New job' : 'Edit job';
+          subtitle = 'The brief creators will see, and who you need.';
+          html = jobEditor(arg === 'new' ? '' : arg, new URLSearchParams(query).get('brand') || '');
+        } else {
+          const j = jobById(arg);
+          title = j ? j.title : 'Job';
+          subtitle = j ? brandById(j.brand_id).name || '' : '';
+          html = jobView(arg);
+        }
+      } else if (view === 'deal') {
+        nav = 'deals';
+        const d = dealById(arg);
+        title = d ? `${creatorById(d.creator_id).full_name || 'Creator'}` : 'Offer';
+        subtitle = d ? `${d.brand_name} · ${d.title}` : '';
+        html = dealView(arg);
+      } else {
+        if (!views[view]) route.view = 'overview';
+        [title, subtitle] = VIEWS[route.view];
+        html = views[route.view]();
+        nav = route.view;
+      }
+      const head = `${esc(title)}${subtitle ? `<small>${esc(subtitle)}</small>` : ''}`;
+      $('#view-title').innerHTML = head;
+      $('#view-title-m').innerHTML = head;
+      $$('[data-view]').forEach((a) => (a.dataset.view === nav ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+      $('#view').innerHTML = html;
+      const set = (k, n) => $$(`[data-count="${k}"]`).forEach((el) => {
+        el.textContent = n;
+        el.hidden = !n;
+      });
+      set('creators', state.creators.filter((c) => c.status === 'pending').length);
+      set('review', pendingSubs().length);
+      set('payouts', readyToPay().length);
+      set('deals', state.deals.filter((d) => (state.msgs.filter((m) => m.deal_id === d.id).slice(-1)[0] || {}).from_team === false).length);
+      document.title = `${title} | Mavan admin`;
+      const form = $('#job-form');
+      if (form) updateMargin(form);
+      hydrateMedia(sb, $('#view')).catch(() => {});
+    }
+    const go = () => {
+      const [path, query = ''] = location.hash.replace('#', '').split('?');
+      const [view, arg = '', sub = ''] = path.split('/');
+      route = { view: view || 'overview', arg, sub, query };
+      render();
+    };
+    window.addEventListener('hashchange', () => {
+      go();
+      window.scrollTo({ top: 0 });
+    });
+    go();
     const refresh = async () => {
       await load();
-      render(current);
+      const y = window.scrollY;
+      render();
+      window.scrollTo({ top: y });
     };
 
-    /* ---------- forms ---------- */
-    async function newDeal(creatorId) {
+    /* =====================================================================
+       Actions
+       ===================================================================== */
+    async function editBrand(id) {
+      const b = id ? brandById(id) : { name: '', website: '', instagram: '', industry: '', city: '', contact_name: '', contact_email: '', review_emails: [], notes: '' };
+      const ok = await modal({
+        title: id ? `Edit ${b.name}` : 'New brand',
+        sub: 'Reviewers get an email and can approve videos themselves.',
+        submit: id ? 'Save' : 'Add brand',
+        body: `
+          <div class="form-grid">
+            <div class="field"><label for="b-n">Brand name</label><input id="b-n" name="name" maxlength="120" required value="${esc(b.name)}"></div>
+            <div class="field"><label for="b-i">Industry</label><input id="b-i" name="industry" maxlength="80" value="${esc(b.industry)}" placeholder="e.g. Café"></div>
+            <div class="field"><label for="b-w">Website</label><input id="b-w" name="website" maxlength="300" value="${esc(b.website)}" placeholder="https://"></div>
+            <div class="field"><label for="b-ig">Instagram</label><input id="b-ig" name="instagram" maxlength="300" value="${esc(b.instagram)}" placeholder="https://instagram.com/…"></div>
+            <div class="field"><label for="b-c">City</label><input id="b-c" name="city" maxlength="80" value="${esc(b.city)}"></div>
+            <div class="field"><label for="b-cn">Contact name</label><input id="b-cn" name="contact_name" maxlength="120" value="${esc(b.contact_name)}"></div>
+            <div class="field"><label for="b-ce">Contact email</label><input id="b-ce" name="contact_email" type="email" maxlength="200" value="${esc(b.contact_email)}"></div>
+            <div class="field"><label for="b-r">Video reviewers <span class="opt">(emails, comma separated)</span></label><input id="b-r" name="review_emails" maxlength="1000" value="${esc((b.review_emails || []).join(', '))}" placeholder="owner@brand.com"></div>
+          </div>
+          <div class="field"><label for="b-no">Notes <span class="opt">(team only)</span></label><textarea id="b-no" name="notes" maxlength="2000">${esc(b.notes)}</textarea></div>`,
+        onSubmit: async (_f, d) => {
+          const name = String(d.name || '').trim();
+          if (!name) throw new Error('Add the brand name.');
+          const fix = (u) => {
+            const s = String(u || '').trim();
+            return s && !/^https?:\/\//i.test(s) ? `https://${s}` : s;
+          };
+          const emails = String(d.review_emails || '').split(/[,;\s]+/).map((e) => e.trim()).filter(Boolean);
+          const bad = emails.find((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e));
+          if (bad) throw new Error(`“${bad}” isn’t a valid email.`);
+          const row = { name, industry: String(d.industry || '').trim(), website: fix(d.website), instagram: fix(d.instagram), city: String(d.city || '').trim(), contact_name: String(d.contact_name || '').trim(), contact_email: String(d.contact_email || '').trim(), review_emails: emails.slice(0, 10), notes: String(d.notes || '').trim() };
+          const { error } = id ? await sb.from('brands').update(row).eq('id', id) : await sb.from('brands').insert(row);
+          if (error) throw error;
+        },
+      });
+      if (ok) {
+        toast(id ? 'Brand saved.' : 'Brand added. New reviewers have been emailed.');
+        await refresh();
+      }
+    }
+
+    async function editNotes(id) {
+      const c = creatorById(id);
+      const n = noteOf(id);
+      const ok = await modal({
+        title: c.full_name || c.email,
+        sub: `${esc([c.niche, c.platform, c.audience, c.city].filter(Boolean).join(' · '))}${c.bio ? `<br>“${esc(c.bio)}”` : ''}`,
+        submit: 'Save notes',
+        body: `
+          <p class="offer-note">Only the team sees these. AI matching uses them to rank creators.</p>
+          <div class="form-grid">
+            <div class="field"><label for="n-r">Rating</label><select id="n-r" name="rating"><option value="">Not rated</option>${[5, 4, 3, 2, 1].map((r) => `<option value="${r}"${n.rating === r ? ' selected' : ''}>${'★'.repeat(r)} ${r}/5</option>`).join('')}</select></div>
+            <div class="field"><label for="n-t">Tags <span class="opt">(comma separated)</span></label><input id="n-t" name="tags" maxlength="300" value="${esc((n.tags || []).join(', '))}" placeholder="reliable, great on camera, fast"></div>
+            <div class="field"><label for="n-f">Followers</label><input id="n-f" name="followers" type="number" min="0" value="${esc(n.followers ?? '')}"></div>
+            <div class="field"><label for="n-v">Average views</label><input id="n-v" name="avg_views" type="number" min="0" value="${esc(n.avg_views ?? '')}"></div>
+          </div>
+          <div class="field"><label for="n-n">Notes</label><textarea id="n-n" name="notes" maxlength="2000">${esc(n.notes || '')}</textarea></div>
+          <dl class="kv kv--tight"><div><dt>Rates</dt><dd>${esc(c.rates || '-')}</dd></div><div><dt>Pay to</dt><dd>${esc(c.payout_method ? `${c.payout_method} · ${c.payout_details}` : 'Not set')}</dd></div></dl>`,
+        onSubmit: async (_f, d) => {
+          const int = (v) => (String(v).trim() === '' ? null : Math.max(0, Math.round(Number(v) || 0)));
+          const { error } = await sb.from('creator_notes').upsert({
+            creator_id: id,
+            rating: d.rating ? Number(d.rating) : null,
+            tags: String(d.tags || '').split(',').map((t) => t.trim()).filter(Boolean).slice(0, 12),
+            followers: int(d.followers),
+            avg_views: int(d.avg_views),
+            notes: String(d.notes || '').trim(),
+            updated_at: new Date().toISOString(),
+          });
+          if (error) throw error;
+        },
+      });
+      if (ok) {
+        toast('Notes saved.');
+        await refresh();
+      }
+    }
+
+    async function quickOffer(creatorId, jobId = '') {
+      const job = jobId ? jobById(jobId) : null;
       const approved = state.creators.filter((c) => c.status === 'approved' || c.id === creatorId);
       if (!approved.length) return toast('Approve a creator first.', true);
+      if (job) {
+        const ok = await modal({
+          title: 'Add a creator to this job',
+          sub: 'They get the full brief by email and in their dashboard.',
+          submit: 'Send offer',
+          body: `<div class="field"><label for="q-c">Creator</label><select id="q-c" name="creator_id">${approved.map((c) => `<option value="${esc(c.id)}">${esc(c.full_name || c.email)} · ${esc(c.niche)} · ${esc(c.platform)}</option>`).join('')}</select></div>
+                 <div class="field"><label for="q-f">Fee (${esc(job.currency)})</label><input id="q-f" name="fee" type="number" min="0" value="${esc(Number(job.creator_fee) || 0)}"></div>`,
+          onSubmit: async (_f, d) => {
+            const { data, error } = await sb.rpc('send_campaign_offers', { p_campaign: job.id, p_creators: [d.creator_id], p_fee: Number(d.fee) || 0 });
+            if (error) throw error;
+            if (!data) throw new Error('This creator already has this offer.');
+          },
+        });
+        if (ok) {
+          toast('Offer sent. The creator has been emailed.');
+          await refresh();
+        }
+        return;
+      }
       const ok = await modal({
-        title: 'New offer',
-        sub: 'The creator gets an email and sees it in their dashboard.',
+        title: 'Quick offer',
+        sub: 'One creator, a short brief. For a detailed brief per video, create a job.',
         submit: 'Send offer',
         body: `
           <div class="field"><label for="d-c">Creator</label><select id="d-c" name="creator_id" required>${approved
             .map((c) => `<option value="${esc(c.id)}"${c.id === creatorId ? ' selected' : ''}>${esc(c.full_name || c.email)} · ${esc(c.platform)} ${esc(c.audience)}</option>`)
             .join('')}</select></div>
           <div class="form-grid">
-            <div class="field"><label for="d-b">Brand</label><input id="d-b" name="brand_name" maxlength="120" required placeholder="Brand name"></div>
+            <div class="field"><label for="d-b">Brand</label><select id="d-b" name="brand_id"><option value="">Other (type below)</option>${state.brands.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('')}</select></div>
+            <div class="field"><label for="d-bn">Brand name <span class="opt">(if not in the list)</span></label><input id="d-bn" name="brand_name" maxlength="120"></div>
             <div class="field"><label for="d-t">Offer title</label><input id="d-t" name="title" maxlength="160" required placeholder="e.g. 2 Reels for the spring menu"></div>
             <div class="field"><label for="d-f">Fee to the creator</label><input id="d-f" name="fee" type="number" min="0" step="1" required placeholder="250"></div>
-            <div class="field"><label for="d-cur">Currency</label><select id="d-cur" name="currency"><option>USD</option><option>CAD</option></select></div>
+            <div class="field"><label for="d-cur">Currency</label><select id="d-cur" name="currency"><option>CAD</option><option>USD</option></select></div>
             <div class="field"><label for="d-due">Due date <span class="opt">(optional)</span></label><input id="d-due" name="due_date" type="date"></div>
-            <div class="field"><label for="d-del">What to make</label><input id="d-del" name="deliverables" maxlength="1000" placeholder="e.g. 2 Reels + 3 Stories"></div>
+            <div class="field"><label for="d-n">How many videos?</label><input id="d-n" name="count" type="number" min="1" max="20" value="1"></div>
+            <div class="field"><label for="d-fm">Format</label><select id="d-fm" name="format">${opts(FORMATS, 'Reel')}</select></div>
           </div>
           <div class="field"><label for="d-brief">Brief</label><textarea id="d-brief" name="brief" maxlength="4000" placeholder="What the brand wants, key messages, dos and don’ts, usage rights."></textarea></div>`,
         onSubmit: async (_f, d) => {
-          if (!String(d.brand_name).trim() || !String(d.title).trim()) throw new Error('Add the brand and a title.');
+          if (!d.brand_id && !String(d.brand_name).trim()) throw new Error('Choose a brand or type its name.');
+          if (!String(d.title).trim()) throw new Error('Add a title.');
           const fee = Number(d.fee);
           if (!(fee >= 0)) throw new Error('Add the fee (0 if it’s still to agree).');
-          const { error } = await sb.from('deals').insert({
-            creator_id: d.creator_id,
-            brand_name: String(d.brand_name).trim(),
-            title: String(d.title).trim(),
-            fee,
-            currency: d.currency === 'CAD' ? 'CAD' : 'USD',
-            due_date: d.due_date || null,
-            deliverables: String(d.deliverables || '').trim(),
-            brief: String(d.brief || '').trim(),
+          const n = Math.min(20, Math.max(1, Math.round(Number(d.count) || 1)));
+          const items = Array.from({ length: n }, (_, k) => ({ format: d.format, title: n > 1 ? `${d.format} ${k + 1}` : String(d.title).trim() }));
+          const { error } = await sb.rpc('create_offer', {
+            p_creator: d.creator_id,
+            p_offer: { brand_id: d.brand_id || '', brand_name: String(d.brand_name || '').trim(), title: String(d.title).trim(), fee, currency: d.currency, due_date: d.due_date || '', brief: String(d.brief || '').trim() },
+            p_items: items,
           });
           if (error) throw error;
         },
@@ -290,30 +885,139 @@
       }
     }
 
+    async function runMatch(jobId) {
+      state.matchInfo[jobId] = { busy: true };
+      render();
+      let out = {};
+      try {
+        const { data } = await sb.auth.getSession();
+        const res = await fetch(`${M.base}api/match`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` },
+          body: JSON.stringify({ campaign_id: jobId }),
+        });
+        out = await res.json().catch(() => ({}));
+        if (!res.ok || !out.ok) throw new Error(out.error || 'Matching didn’t work. Please try again.');
+        state.matchInfo[jobId] = { note: out.note || '' };
+        await load();
+        if (!out.matches.length) toast(out.note || 'No creators to suggest.', true);
+      } catch (err) {
+        state.matchInfo[jobId] = { note: friendly(err) };
+      }
+      if (route.view === 'job' && route.arg === jobId) {
+        render();
+        const box = $('#matches');
+        if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
+    async function review(subId, decision) {
+      const s = state.subs.find((x) => x.id === subId);
+      const i = s && state.items.find((x) => x.id === s.item_id);
+      const ok = await modal({
+        title: decision === 'approve' ? 'Approve this video?' : 'Ask for changes',
+        sub: esc(i ? i.title : ''),
+        submit: decision === 'approve' ? 'Approve' : 'Send feedback',
+        body: `<div class="field"><label for="r-note">${decision === 'approve' ? 'Note for the creator <span class="opt">(optional)</span>' : 'What should they change?'}</label><textarea id="r-note" name="note" maxlength="2000" rows="4" ${decision === 'approve' ? '' : 'required'} placeholder="${decision === 'approve' ? 'Great energy!' : 'Be specific: what to change and where in the video.'}"></textarea></div>`,
+        onSubmit: async (_f, d) => {
+          const note = String(d.note || '').trim();
+          if (decision === 'changes' && !note) throw new Error('Tell the creator what to change.');
+          const { error } = await sb.rpc('review_submission', { p_submission: subId, p_decision: decision, p_note: note });
+          if (error) throw error;
+        },
+      });
+      if (ok) {
+        toast(decision === 'approve' ? 'Approved. The creator has been emailed.' : 'Feedback sent to the creator.');
+        await refresh();
+      }
+    }
+
+    async function markPaid(id) {
+      const d = dealById(id);
+      const c = creatorById(d.creator_id);
+      const ok = await modal({
+        title: `Mark ${money(d.fee, d.currency)} as paid?`,
+        sub: `${esc(c.full_name || c.email)} gets an email that their payment is on its way.`,
+        submit: 'Mark paid',
+        body: `${c.payout_method ? `<p class="offer-note">Pay to: <b>${esc(c.payout_method)}</b> · ${esc(c.payout_details)}</p>` : '<p class="offer-note">This creator hasn’t added payout details yet.</p>'}
+          <div class="field"><label for="pay-ref">Payment reference <span class="opt">(optional)</span></label><input id="pay-ref" name="ref" maxlength="200" placeholder="e.g. e-Transfer ref or PayPal ID"></div>`,
+        onSubmit: async (_f, data) => {
+          const { error } = await sb.from('deals').update({ status: 'paid', payout_ref: String(data.ref || '').trim() }).eq('id', id);
+          if (error) throw error;
+        },
+      });
+      if (ok) {
+        toast('Marked paid. The creator has been emailed.');
+        await refresh();
+      }
+    }
+
     /* ---------- events ---------- */
     $('#view').addEventListener('click', async (e) => {
-      const nd = e.target.closest('[data-new-deal]');
-      if (nd) return newDeal(nd.dataset.newDeal);
-      if (e.target.closest('[data-new-post]')) return newPost();
+      const t = (sel) => e.target.closest(sel);
+      let el;
+      if ((el = t('[data-new-deal]'))) return quickOffer(el.dataset.newDeal);
+      if ((el = t('[data-job-offer]'))) return quickOffer('', el.dataset.jobOffer);
+      if (t('[data-new-post]')) return newPost();
+      if ((el = t('[data-brand]'))) return editBrand(el.dataset.brand);
+      if ((el = t('[data-notes]'))) return editNotes(el.dataset.notes);
+      if ((el = t('[data-match]'))) return runMatch(el.dataset.match);
+      if ((el = t('[data-review]'))) return review(el.dataset.sub, el.dataset.review);
+      if ((el = t('[data-pay]'))) return markPaid(el.dataset.pay);
 
-      const tp = e.target.closest('[data-toggle-post]');
-      if (tp) {
-        const p = state.posts.find((x) => x.id === tp.closest('[data-post]').dataset.post);
-        busy(tp, true);
+      if (t('[data-item-add]')) {
+        const box = $('[data-items]');
+        box.insertAdjacentHTML('beforeend', itemEditor({ format: 'Reel', aspect: '9:16' }, $$('[data-item]', box).length));
+        $$('[data-item]', box).slice(-1)[0].querySelector('[data-k="title"]').focus();
+        return;
+      }
+      if ((el = t('[data-item-remove]'))) {
+        const box = $('[data-items]');
+        if ($$('[data-item]', box).length === 1) return toast('A job needs at least one video.', true);
+        el.closest('[data-item]').remove();
+        $$('[data-num]', box).forEach((n, k) => (n.textContent = k + 1));
+        return;
+      }
+      if ((el = t('[data-item-copy]'))) {
+        const card = el.closest('[data-item]');
+        const o = {};
+        $$('[data-k]', card).forEach((f) => (o[f.dataset.k] = f.value));
+        card.insertAdjacentHTML('afterend', itemEditor(o, 0));
+        $$('[data-num]', $('[data-items]')).forEach((n, k) => (n.textContent = k + 1));
+        return;
+      }
+
+      if ((el = t('[data-toggle-post]'))) {
+        const p = state.posts.find((x) => x.id === el.closest('[data-post]').dataset.post);
+        busy(el, true);
         const { error } = await sb.from('posts').update({ is_open: !p.is_open }).eq('id', p.id);
-        busy(tp, false);
+        busy(el, false);
         if (error) return toast(friendly(error), true);
         return refresh();
       }
-      const dp = e.target.closest('[data-delete-post]');
-      if (dp) {
-        const id = dp.closest('[data-post]').dataset.post;
+      if ((el = t('[data-delete-post]'))) {
+        const id = el.closest('[data-post]').dataset.post;
         if (!window.confirm('Delete this post? Creators will no longer see it.')) return;
         const { error } = await sb.from('posts').delete().eq('id', id);
         if (error) return toast(friendly(error), true);
         toast('Deleted.');
         return refresh();
       }
+    });
+
+    $('#view').addEventListener('input', (e) => {
+      const card = e.target.closest('[data-item]');
+      if (card && e.target.dataset.k === 'title') $('[data-item-title]', card).textContent = e.target.value || 'New video';
+      const form = e.target.closest('#job-form');
+      if (form) updateMargin(form);
+      const q = e.target.closest('[data-q]');
+      if (!q) return;
+      state.q = q.value;
+      const pos = q.selectionStart;
+      render();
+      const again = $('[data-q]');
+      again.focus();
+      again.setSelectionRange(pos, pos);
     });
 
     $('#view').addEventListener('change', async (e) => {
@@ -328,26 +1032,83 @@
       const ds = e.target.closest('[data-deal-status]');
       if (ds) {
         const id = ds.closest('[data-deal]').dataset.deal;
+        if (ds.value === 'paid') {
+          ds.value = dealById(id).status;
+          return markPaid(id);
+        }
         const { error } = await sb.from('deals').update({ status: ds.value }).eq('id', id);
         if (error) return toast(friendly(error), true);
-        toast(['completed', 'paid', 'cancelled'].includes(ds.value) ? 'Updated. The creator has been emailed.' : 'Status updated.');
+        toast(['completed', 'cancelled'].includes(ds.value) ? 'Updated. The creator has been emailed.' : 'Status updated.');
+        return refresh();
+      }
+      const js = e.target.closest('[data-job-status]');
+      if (js) {
+        const { error } = await sb.from('campaigns').update({ status: js.value }).eq('id', route.arg);
+        if (error) return toast(friendly(error), true);
+        toast('Job updated.');
         return refresh();
       }
       const f = e.target.closest('[data-filter]');
       if (f) {
         state.filter = f.value;
-        render(current);
+        render();
       }
     });
-    $('#view').addEventListener('input', (e) => {
-      const q = e.target.closest('[data-q]');
-      if (!q) return;
-      state.q = q.value;
-      const pos = q.selectionStart;
-      render(current);
-      const again = $('[data-q]');
-      again.focus();
-      again.setSelectionRange(pos, pos);
+
+    $('#view').addEventListener('submit', async (e) => {
+      const form = e.target;
+      if (form.id === 'job-form') {
+        e.preventDefault();
+        const errBox = $('[data-error]', form);
+        showError(errBox, '');
+        const v = readJobForm(form);
+        if (!v.brand_id) return showError(errBox, 'Choose the brand.');
+        if (!v.title) return showError(errBox, 'Give the job a title.');
+        if (!v.items.length) return showError(errBox, 'Add at least one video.');
+        const missing = v.items.findIndex((it) => !it.title);
+        if (missing >= 0) return showError(errBox, `Give video ${missing + 1} a title.`);
+        const id = form.dataset.id;
+        const old = id ? jobById(id) : null;
+        const { ready, ...row } = v;
+        row.status = old && !['draft', 'open'].includes(old.status) ? old.status : ready ? 'open' : 'draft';
+        const btn = $('button[type="submit"]', form);
+        busy(btn, true);
+        const res = id ? await sb.from('campaigns').update(row).eq('id', id).select().single() : await sb.from('campaigns').insert(row).select().single();
+        busy(btn, false);
+        if (res.error) return showError(errBox, friendly(res.error));
+        await load();
+        location.hash = `job/${res.data.id}`;
+        toast(id ? 'Job saved.' : 'Job created.');
+        // New, ready jobs: find creators straight away
+        if (row.status === 'open' && (!id || !state.matches.some((m) => m.campaign_id === id))) runMatch(res.data.id);
+        return;
+      }
+      if (form.matches('[data-send-offers]')) {
+        e.preventDefault();
+        const picks = $$('input[name="pick"]:checked', form).map((i) => i.value);
+        const errBox = $('[data-error]', form);
+        if (!picks.length) return showError(errBox, 'Pick at least one creator.');
+        const fee = Math.max(0, Number(form.elements.fee.value) || 0);
+        const btn = $('button[type="submit"]', form);
+        busy(btn, true);
+        const { data, error } = await sb.rpc('send_campaign_offers', { p_campaign: route.arg, p_creators: picks, p_fee: fee });
+        busy(btn, false);
+        if (error) return showError(errBox, friendly(error));
+        toast(`${data} offer${data === 1 ? '' : 's'} sent. Each creator has been emailed the full brief.`);
+        return refresh();
+      }
+      if (form.matches('[data-message]')) {
+        e.preventDefault();
+        const body = String(form.elements.body.value || '').trim();
+        if (!body) return;
+        const btn = $('button[type="submit"]', form);
+        busy(btn, true);
+        const { error } = await sb.from('deal_messages').insert({ deal_id: form.dataset.message, author_id: user.id, from_team: true, body });
+        busy(btn, false);
+        if (error) return toast(friendly(error), true);
+        toast('Sent. The creator has been emailed.');
+        return refresh();
+      }
     });
   }
 

@@ -3,5 +3,6 @@ Allow: /
 Disallow: /partners/admin/
 Disallow: /partners/creators/dashboard/
 Disallow: /partners/creators/login/
+Disallow: /partners/brands/review/
 
 Sitemap: https://mavan.app/sitemap.xml

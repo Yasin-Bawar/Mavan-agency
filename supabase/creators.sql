@@ -1,25 +1,43 @@
 -- =====================================================================
--- Mavan Creator accounts: tables, access rules and email alerts
+-- Mavan Creator Partnerships: tables, access rules, video uploads and email alerts
 --
--- Run this once in Supabase: Dashboard > SQL Editor > New query > paste > Run.
--- It is safe to run again (it only adds what is missing and replaces functions).
+-- Run this in Supabase: Dashboard > SQL Editor > New query > paste > Run.
+-- It is safe to run again (it only adds what is missing and replaces functions),
+-- so run it again after every update to this file.
 --
 -- What it creates
---   creators    one row per creator account (made automatically at sign-up)
---   deals       offers from brands to one creator (you add these from /partners/admin/)
---   posts       open opportunities and updates every creator can see
---   interests   "I'm interested" clicks on an opportunity
---   admins      who can use /partners/admin/
+--   creators          one row per creator account (made automatically at sign-up)
+--   admins            who can use the team admin (/partners/admin/)
+--   brands            brands you work with, and who on their side reviews videos
+--   campaigns         jobs from a brand: the brief, who you need, money, dates, and
+--                     a brief for every video
+--   deals             an offer to one creator (one job can have many creators)
+--   deal_items        one row per video in an offer, with its own detailed brief
+--   submissions       every video version a creator uploads, and the review result
+--   deal_messages     questions and answers between a creator and the Mavan team
+--   creator_notes     your private notes and ratings (creators never see these)
+--   campaign_matches  the AI's ranked list of best-fit creators for a job
+--   posts, interests  open opportunities and "I'm interested" clicks
+--
+-- The flow
+--   1. You add a brand and a job with a brief for each video.
+--   2. AI matching ranks your approved creators for the job. You pick and send offers.
+--   3. The creator reads the full brief and accepts (or declines).
+--   4. They upload each video (or send a link). The brand (or you) approves it or
+--      asks for changes. New versions can be uploaded until it's approved.
+--   5. When every video is approved, the offer is approved and shows under Payouts.
+--      You pay the creator and mark it paid.
 --
 -- Email alerts
 --   Every alert is sent by the website (/api/notify) through Resend. The database
 --   calls it with pg_net and a shared secret, so nobody else can trigger emails.
 --
---   Creator gets an email when:  a new offer arrives, their account is approved,
---                                work is marked approved or paid, a new opportunity
---                                or update is posted (if they keep alerts on)
---   You get an email when:       a creator signs up, accepts, declines or submits
---                                work, or says they're interested in an opportunity
+--   Creators get an email for: a new offer, approval of their account, a video
+--     approved or changes requested, all work approved, payment sent, a message
+--     from the team, new opportunities (all only if they keep alerts on).
+--   Brand reviewers get an email for: access to review, and each new video to review.
+--   You get an email for: sign-ups, offers accepted or declined, new videos,
+--     brand decisions, work ready to pay, messages and interest in opportunities.
 --
 -- After running it, see the "AFTER YOU RUN THIS" notes at the bottom.
 -- =====================================================================
@@ -63,10 +81,55 @@ create table if not exists public.creators (
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now()
 );
+alter table public.creators add column if not exists rates text not null default '' check (char_length(rates) <= 200);
+alter table public.creators add column if not exists payout_method text not null default '' check (char_length(payout_method) <= 40);
+alter table public.creators add column if not exists payout_details text not null default '' check (char_length(payout_details) <= 300);
 
 create table if not exists public.admins (
   user_id uuid primary key references auth.users (id) on delete cascade
 );
+
+create table if not exists public.brands (
+  id            uuid primary key default gen_random_uuid(),
+  name          text not null check (char_length(name) between 1 and 120),
+  website       text not null default '' check (char_length(website) <= 300),
+  instagram     text not null default '' check (char_length(instagram) <= 300),
+  industry      text not null default '' check (char_length(industry) <= 80),
+  city          text not null default '' check (char_length(city) <= 80),
+  contact_name  text not null default '' check (char_length(contact_name) <= 120),
+  contact_email text not null default '' check (char_length(contact_email) <= 200),
+  review_emails text[] not null default '{}' check (cardinality(review_emails) <= 10),
+  notes         text not null default '' check (char_length(notes) <= 2000),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+create table if not exists public.campaigns (
+  id             uuid primary key default gen_random_uuid(),
+  brand_id       uuid not null references public.brands (id) on delete cascade,
+  title          text not null check (char_length(title) between 1 and 160),
+  goal           text not null default '' check (char_length(goal) <= 3000),
+  product        text not null default '' check (char_length(product) <= 300),
+  key_message    text not null default '' check (char_length(key_message) <= 1000),
+  platforms      text[] not null default '{}',
+  niches         text[] not null default '{}',
+  audience_sizes text[] not null default '{}',
+  location       text not null default '' check (char_length(location) <= 120),
+  creator_count  int not null default 1 check (creator_count between 1 and 100),
+  brand_budget   numeric(10, 2) not null default 0 check (brand_budget >= 0),
+  creator_fee    numeric(10, 2) not null default 0 check (creator_fee >= 0),
+  currency       text not null default 'USD' check (currency in ('USD', 'CAD')),
+  respond_by     date,
+  draft_due      date,
+  post_by        date,
+  usage_rights   text not null default '' check (char_length(usage_rights) <= 500),
+  items          jsonb not null default '[]'::jsonb
+                 check (jsonb_typeof(items) = 'array' and jsonb_array_length(items) <= 20),
+  status         text not null default 'draft' check (status in ('draft', 'open', 'active', 'done', 'cancelled')),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+create index if not exists campaigns_brand_idx on public.campaigns (brand_id);
 
 create table if not exists public.deals (
   id             uuid primary key default gen_random_uuid(),
@@ -78,14 +141,108 @@ create table if not exists public.deals (
   fee            numeric(10, 2) not null default 0 check (fee >= 0),
   currency       text not null default 'USD' check (currency in ('USD', 'CAD')),
   due_date       date,
-  status         text not null default 'offered'
-                 check (status in ('offered', 'accepted', 'declined', 'submitted', 'completed', 'paid', 'cancelled')),
+  status         text not null default 'offered',
   submission_url text not null default '' check (char_length(submission_url) <= 500),
   creator_note   text not null default '' check (char_length(creator_note) <= 1000),
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now()
 );
+-- 'changes' = the brand asked for changes to at least one video
+alter table public.deals drop constraint if exists deals_status_check;
+alter table public.deals add constraint deals_status_check
+  check (status in ('offered', 'accepted', 'declined', 'submitted', 'changes', 'completed', 'paid', 'cancelled'));
+alter table public.deals add column if not exists campaign_id uuid references public.campaigns (id) on delete set null;
+alter table public.deals add column if not exists brand_id uuid references public.brands (id) on delete set null;
+alter table public.deals add column if not exists usage_rights text not null default '' check (char_length(usage_rights) <= 500);
+alter table public.deals add column if not exists respond_by date;
+alter table public.deals add column if not exists accepted_at timestamptz;
+alter table public.deals add column if not exists completed_at timestamptz;
+alter table public.deals add column if not exists paid_at timestamptz;
+alter table public.deals add column if not exists payout_ref text not null default '' check (char_length(payout_ref) <= 200);
 create index if not exists deals_creator_idx on public.deals (creator_id);
+create index if not exists deals_campaign_idx on public.deals (campaign_id);
+create index if not exists deals_brand_idx on public.deals (brand_id);
+
+-- One row per video in an offer. The fields are the video's brief.
+create table if not exists public.deal_items (
+  id             uuid primary key default gen_random_uuid(),
+  deal_id        uuid not null references public.deals (id) on delete cascade,
+  position       int not null default 1,
+  format         text not null default 'Reel' check (char_length(format) <= 40),
+  title          text not null check (char_length(title) between 1 and 160),
+  length         text not null default '' check (char_length(length) <= 40),
+  aspect         text not null default '' check (char_length(aspect) <= 20),
+  hook           text not null default '' check (char_length(hook) <= 600),
+  talking_points text not null default '' check (char_length(talking_points) <= 2000),
+  shots          text not null default '' check (char_length(shots) <= 2000),
+  must_include   text not null default '' check (char_length(must_include) <= 1000),
+  avoid          text not null default '' check (char_length(avoid) <= 1000),
+  caption        text not null default '' check (char_length(caption) <= 1000),
+  examples       text not null default '' check (char_length(examples) <= 1000),
+  music          text not null default '' check (char_length(music) <= 300),
+  due_date       date,
+  status         text not null default 'todo' check (status in ('todo', 'submitted', 'changes', 'approved')),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+create index if not exists deal_items_deal_idx on public.deal_items (deal_id);
+
+-- Every version of every video. 'replaced' = a newer version was sent before review.
+create table if not exists public.submissions (
+  id             uuid primary key default gen_random_uuid(),
+  deal_id        uuid not null references public.deals (id) on delete cascade,
+  item_id        uuid not null references public.deal_items (id) on delete cascade,
+  creator_id     uuid not null references public.creators (id) on delete cascade,
+  version        int not null default 1,
+  file_path      text not null default '' check (char_length(file_path) <= 400),
+  file_name      text not null default '' check (char_length(file_name) <= 200),
+  file_size      bigint not null default 0,
+  file_type      text not null default '' check (char_length(file_type) <= 100),
+  link_url       text not null default '' check (char_length(link_url) <= 500),
+  note           text not null default '' check (char_length(note) <= 1000),
+  status         text not null default 'pending' check (status in ('pending', 'approved', 'changes', 'replaced')),
+  review_note    text not null default '' check (char_length(review_note) <= 2000),
+  reviewed_by    text not null default '' check (reviewed_by in ('', 'brand', 'mavan')),
+  reviewer_email text not null default '' check (char_length(reviewer_email) <= 200),
+  reviewed_at    timestamptz,
+  created_at     timestamptz not null default now(),
+  check (file_path <> '' or link_url <> '')
+);
+create index if not exists submissions_item_idx on public.submissions (item_id);
+create index if not exists submissions_deal_idx on public.submissions (deal_id);
+
+create table if not exists public.deal_messages (
+  id         uuid primary key default gen_random_uuid(),
+  deal_id    uuid not null references public.deals (id) on delete cascade,
+  author_id  uuid references auth.users (id) on delete set null,
+  from_team  boolean not null default false,
+  body       text not null check (char_length(body) between 1 and 2000),
+  created_at timestamptz not null default now()
+);
+create index if not exists deal_messages_deal_idx on public.deal_messages (deal_id);
+
+-- Only the team can see these
+create table if not exists public.creator_notes (
+  creator_id uuid primary key references public.creators (id) on delete cascade,
+  rating     int check (rating between 1 and 5),
+  tags       text[] not null default '{}',
+  followers  int check (followers >= 0),
+  avg_views  int check (avg_views >= 0),
+  notes      text not null default '' check (char_length(notes) <= 2000),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.campaign_matches (
+  campaign_id uuid not null references public.campaigns (id) on delete cascade,
+  creator_id  uuid not null references public.creators (id) on delete cascade,
+  score       int not null default 0 check (score between 0 and 100),
+  reasons     text not null default '' check (char_length(reasons) <= 1000),
+  concerns    text not null default '' check (char_length(concerns) <= 600),
+  angle       text not null default '' check (char_length(angle) <= 600),
+  source      text not null default 'rules' check (source in ('ai', 'rules')),
+  created_at  timestamptz not null default now(),
+  primary key (campaign_id, creator_id)
+);
 
 create table if not exists public.posts (
   id         uuid primary key default gen_random_uuid(),
@@ -120,6 +277,27 @@ returns text language sql stable security definer set search_path = '' as $$
   select status from public.creators where id = auth.uid();
 $$;
 
+-- Brands this login may review videos for: its confirmed email is on the brand's list
+create or replace function private.reviewer_brand_ids()
+returns setof uuid language sql stable security definer set search_path = '' as $$
+  select b.id from public.brands b
+  where exists (
+    select 1 from auth.users u
+    where u.id = auth.uid() and u.email_confirmed_at is not null
+      and lower(u.email) = any (b.review_emails)
+  );
+$$;
+
+create or replace function public.is_brand_reviewer()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from private.reviewer_brand_ids());
+$$;
+
+create or replace function private.my_email()
+returns text language sql stable security definer set search_path = '' as $$
+  select coalesce(email, '') from auth.users where id = auth.uid();
+$$;
+
 -- Sends one alert through the website. Never blocks the change that caused it.
 create or replace function private.notify(payload jsonb)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -127,7 +305,7 @@ declare
   v_url    text := private.setting('notify_url');
   v_secret text := private.setting('notify_secret');
 begin
-  if coalesce(v_url, '') = '' or coalesce(v_secret, '') = '' then
+  if coalesce(v_url, '') = '' or coalesce(v_secret, '') = '' or coalesce(payload ->> 'to', '') = '' then
     return;
   end if;
   perform net.http_post(
@@ -144,14 +322,22 @@ create or replace function private.deal_json(d public.deals)
 returns jsonb language sql immutable set search_path = '' as $$
   select jsonb_build_object(
     'id', d.id, 'brand', d.brand_name, 'title', d.title, 'fee', d.fee, 'currency', d.currency,
-    'due', d.due_date, 'status', d.status, 'deliverables', d.deliverables,
-    'link', d.submission_url, 'note', d.creator_note
+    'due', d.due_date, 'respond_by', d.respond_by, 'status', d.status, 'deliverables', d.deliverables,
+    'link', d.submission_url, 'note', d.creator_note, 'payout_ref', d.payout_ref
   );
+$$;
+
+create or replace function private.touch()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
 $$;
 
 -- ---------- sign-up: make the creator row ----------
 -- Only sign-ups from the creator page (role = creator) get a creator row, so an
--- admin user added in the dashboard does not appear as a creator.
+-- admin or a brand reviewer does not appear as a creator.
 create or replace function private.handle_new_user()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
@@ -217,11 +403,66 @@ create trigger creators_after_change
   after insert or update of status on public.creators
   for each row execute function private.creators_after_change();
 
--- ---------- deals: alerts ----------
+-- ---------- brands: tidy reviewer emails + invite them ----------
+create or replace function private.brands_before_write()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.review_emails := coalesce((
+    select array_agg(distinct e order by e)
+    from (select lower(trim(x)) as e from unnest(new.review_emails) as x) t
+    where e ~ '^[^\s@]+@[^\s@]+\.[^\s@]{2,}$'
+  ), '{}');
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists brands_before_write on public.brands;
+create trigger brands_before_write
+  before insert or update on public.brands
+  for each row execute function private.brands_before_write();
+
+create or replace function private.brands_after_write()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  e text;
+begin
+  for e in
+    select x from unnest(new.review_emails) as x
+    where tg_op = 'INSERT' or not (x = any (old.review_emails))
+  loop
+    perform private.notify(jsonb_build_object('type', 'brand_invite', 'to', e, 'brand', new.name));
+  end loop;
+  return null;
+end;
+$$;
+
+drop trigger if exists brands_after_write on public.brands;
+create trigger brands_after_write
+  after insert or update of review_emails on public.brands
+  for each row execute function private.brands_after_write();
+
+drop trigger if exists campaigns_touch on public.campaigns;
+create trigger campaigns_touch before update on public.campaigns
+  for each row execute function private.touch();
+
+drop trigger if exists deal_items_touch on public.deal_items;
+create trigger deal_items_touch before update on public.deal_items
+  for each row execute function private.touch();
+
+-- ---------- deals: dates + alerts ----------
 create or replace function private.deals_before_update()
 returns trigger language plpgsql set search_path = '' as $$
 begin
   new.updated_at := now();
+  if new.status is distinct from old.status then
+    if new.status = 'accepted' and new.accepted_at is null then new.accepted_at := now(); end if;
+    if new.status = 'completed' then new.completed_at := now(); end if;
+    if new.status = 'paid' then
+      new.paid_at := now();
+      if new.completed_at is null then new.completed_at := now(); end if;
+    end if;
+  end if;
   return new;
 end;
 $$;
@@ -238,15 +479,23 @@ declare
 begin
   select * into c from public.creators where id = new.creator_id;
   if tg_op = 'INSERT' then
-    if c.email_notifications then
+    if new.status = 'offered' and c.email_notifications then
       perform private.notify(jsonb_build_object('type', 'new_offer', 'to', c.email, 'name', c.full_name, 'deal', private.deal_json(new)));
     end if;
   elsif new.status is distinct from old.status then
-    if new.status in ('accepted', 'declined', 'submitted') then
+    if new.status in ('accepted', 'declined')
+       or (new.status = 'submitted' and not exists (select 1 from public.deal_items where deal_id = new.id)) then
       perform private.notify(jsonb_build_object(
         'type', 'admin_deal_update', 'to', private.setting('admin_email'),
         'name', c.full_name, 'creator_email', c.email, 'deal', private.deal_json(new)));
-    elsif new.status in ('completed', 'paid', 'cancelled') and c.email_notifications then
+    elsif new.status = 'completed' then
+      perform private.notify(jsonb_build_object(
+        'type', 'admin_ready_to_pay', 'to', private.setting('admin_email'),
+        'name', c.full_name, 'creator_email', c.email, 'deal', private.deal_json(new)));
+      if c.email_notifications then
+        perform private.notify(jsonb_build_object('type', 'deal_completed', 'to', c.email, 'name', c.full_name, 'deal', private.deal_json(new)));
+      end if;
+    elsif new.status in ('paid', 'cancelled') and c.email_notifications then
       perform private.notify(jsonb_build_object('type', 'deal_' || new.status, 'to', c.email, 'name', c.full_name, 'deal', private.deal_json(new)));
     end if;
   end if;
@@ -258,6 +507,35 @@ drop trigger if exists deals_after_change on public.deals;
 create trigger deals_after_change
   after insert or update of status on public.deals
   for each row execute function private.deals_after_change();
+
+-- Works out an offer's status from its videos
+create or replace function private.sync_deal(p_deal uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  d public.deals;
+  n int; n_ok int; n_changes int; n_sub int;
+  v text;
+begin
+  select * into d from public.deals where id = p_deal for update;
+  if not found or d.status not in ('accepted', 'submitted', 'changes', 'completed') then
+    return;
+  end if;
+  select count(*), count(*) filter (where status = 'approved'),
+         count(*) filter (where status = 'changes'), count(*) filter (where status = 'submitted')
+    into n, n_ok, n_changes, n_sub
+    from public.deal_items where deal_id = p_deal;
+  if n = 0 then
+    return;
+  end if;
+  v := case when n_ok = n then 'completed'
+            when n_changes > 0 then 'changes'
+            when n_sub > 0 then 'submitted'
+            else 'accepted' end;
+  if v <> d.status then
+    update public.deals set status = v where id = p_deal;
+  end if;
+end;
+$$;
 
 -- ---------- posts + interests: alerts ----------
 create or replace function private.posts_after_insert()
@@ -308,8 +586,171 @@ create trigger interests_after_insert
   after insert on public.interests
   for each row execute function private.interests_after_insert();
 
+-- ---------- messages: alerts ----------
+create or replace function private.messages_after_insert()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  d public.deals;
+  c public.creators;
+begin
+  select * into d from public.deals where id = new.deal_id;
+  select * into c from public.creators where id = d.creator_id;
+  if new.from_team then
+    if c.email_notifications then
+      perform private.notify(jsonb_build_object('type', 'new_message', 'to', c.email, 'name', c.full_name,
+        'deal', private.deal_json(d), 'body', left(new.body, 1000)));
+    end if;
+  else
+    perform private.notify(jsonb_build_object('type', 'admin_new_message', 'to', private.setting('admin_email'),
+      'name', c.full_name, 'creator_email', c.email, 'deal', private.deal_json(d), 'body', left(new.body, 1000)));
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists messages_after_insert on public.deal_messages;
+create trigger messages_after_insert
+  after insert on public.deal_messages
+  for each row execute function private.messages_after_insert();
+
+-- ---------- making offers (team only) ----------
+-- p_offer: brand_id, brand_name, campaign_id, title, brief, deliverables, fee, currency,
+--          due_date, respond_by, usage_rights
+-- p_items: one object per video with the deal_items brief fields
+create or replace function private.make_offer(p_creator uuid, p_offer jsonb, p_items jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+declare
+  v_id    uuid;
+  v_items jsonb := coalesce(p_items, '[]'::jsonb);
+  v_brand public.brands;
+  v_name  text := trim(coalesce(p_offer ->> 'brand_name', ''));
+  v_sum   text;
+begin
+  if not exists (select 1 from public.creators where id = p_creator) then
+    raise exception 'Creator not found';
+  end if;
+  if jsonb_typeof(v_items) <> 'array' or jsonb_array_length(v_items) > 20 then
+    raise exception 'Add up to 20 videos';
+  end if;
+  if coalesce(p_offer ->> 'brand_id', '') <> '' then
+    select * into v_brand from public.brands where id = (p_offer ->> 'brand_id')::uuid;
+    if found then v_name := v_brand.name; end if;
+  end if;
+  if v_name = '' then
+    raise exception 'Choose a brand';
+  end if;
+  if trim(coalesce(p_offer ->> 'title', '')) = '' then
+    raise exception 'Add a title for the offer';
+  end if;
+
+  -- "2 Reels + 1 TikTok"
+  select string_agg(n || ' ' || case when n = 1 then f when f ~ '[^aeiou]y$' then left(f, -1) || 'ies' else f || 's' end, ' + ' order by first_pos)
+    into v_sum
+    from (
+      select coalesce(nullif(trim(e ->> 'format'), ''), 'Reel') as f, count(*) as n, min(ord) as first_pos
+      from jsonb_array_elements(v_items) with ordinality as t(e, ord)
+      group by 1
+    ) g;
+
+  insert into public.deals (creator_id, campaign_id, brand_id, brand_name, title, brief, deliverables,
+                            fee, currency, due_date, respond_by, usage_rights)
+  values (
+    p_creator,
+    nullif(p_offer ->> 'campaign_id', '')::uuid,
+    v_brand.id,
+    left(v_name, 120),
+    left(trim(p_offer ->> 'title'), 160),
+    left(coalesce(p_offer ->> 'brief', ''), 4000),
+    left(coalesce(v_sum, p_offer ->> 'deliverables', ''), 1000),
+    greatest(coalesce(nullif(p_offer ->> 'fee', '')::numeric, 0), 0),
+    case when p_offer ->> 'currency' = 'CAD' then 'CAD' else 'USD' end,
+    nullif(p_offer ->> 'due_date', '')::date,
+    nullif(p_offer ->> 'respond_by', '')::date,
+    left(coalesce(p_offer ->> 'usage_rights', ''), 500)
+  )
+  returning id into v_id;
+
+  insert into public.deal_items (deal_id, position, format, title, length, aspect, hook, talking_points,
+                                 shots, must_include, avoid, caption, examples, music, due_date)
+  select v_id, ord,
+         left(coalesce(nullif(trim(e ->> 'format'), ''), 'Reel'), 40),
+         left(coalesce(nullif(trim(e ->> 'title'), ''), 'Video ' || ord), 160),
+         left(coalesce(e ->> 'length', ''), 40),
+         left(coalesce(e ->> 'aspect', ''), 20),
+         left(coalesce(e ->> 'hook', ''), 600),
+         left(coalesce(e ->> 'talking_points', ''), 2000),
+         left(coalesce(e ->> 'shots', ''), 2000),
+         left(coalesce(e ->> 'must_include', ''), 1000),
+         left(coalesce(e ->> 'avoid', ''), 1000),
+         left(coalesce(e ->> 'caption', ''), 1000),
+         left(coalesce(e ->> 'examples', ''), 1000),
+         left(coalesce(e ->> 'music', ''), 300),
+         nullif(e ->> 'due_date', '')::date
+  from jsonb_array_elements(v_items) with ordinality as t(e, ord);
+
+  return v_id;
+end;
+$$;
+
+create or replace function public.create_offer(p_creator uuid, p_offer jsonb, p_items jsonb default '[]'::jsonb)
+returns uuid language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can send offers';
+  end if;
+  return private.make_offer(p_creator, p_offer, p_items);
+end;
+$$;
+
+-- Sends a job's offer to the creators you picked. Skips anyone who already has it.
+create or replace function public.send_campaign_offers(p_campaign uuid, p_creators uuid[], p_fee numeric default null)
+returns int language plpgsql security definer set search_path = '' as $$
+declare
+  c   public.campaigns;
+  b   public.brands;
+  cid uuid;
+  n   int := 0;
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can send offers';
+  end if;
+  select * into c from public.campaigns where id = p_campaign;
+  if not found then
+    raise exception 'Job not found';
+  end if;
+  if c.status in ('done', 'cancelled') then
+    raise exception 'This job is closed';
+  end if;
+  select * into b from public.brands where id = c.brand_id;
+
+  for cid in
+    select distinct x from unnest(p_creators) as x
+    join public.creators cr on cr.id = x and cr.status = 'approved'
+    where not exists (
+      select 1 from public.deals d
+      where d.campaign_id = c.id and d.creator_id = x and d.status not in ('declined', 'cancelled'))
+  loop
+    perform private.make_offer(cid, jsonb_build_object(
+      'brand_id', b.id, 'campaign_id', c.id, 'title', c.title,
+      'brief', concat_ws(E'\n\n', nullif(c.goal, ''),
+                         case when c.product <> '' then 'Product: ' || c.product end,
+                         case when c.key_message <> '' then 'Key message: ' || c.key_message end),
+      'fee', coalesce(p_fee, c.creator_fee), 'currency', c.currency,
+      'due_date', coalesce(c.post_by, c.draft_due), 'respond_by', c.respond_by,
+      'usage_rights', c.usage_rights), c.items);
+    n := n + 1;
+  end loop;
+
+  if n > 0 and c.status in ('draft', 'open') then
+    update public.campaigns set status = 'active' where id = c.id;
+  end if;
+  return n;
+end;
+$$;
+
 -- ---------- creator actions on an offer ----------
--- accept / decline an offer, or submit the link to finished content
+-- accept / decline an offer. 'submit' (a link for the whole offer) is only for
+-- older offers without a video list; videos are sent with submit_video().
 create or replace function public.respond_to_deal(p_deal uuid, p_action text, p_link text default null, p_note text default null)
 returns public.deals language plpgsql security definer set search_path = '' as $$
 declare
@@ -322,10 +763,16 @@ begin
   end if;
 
   if p_action = 'accept' and d.status = 'offered' then
+    if public.my_creator_status() <> 'approved' then
+      raise exception 'Your account needs to be approved first';
+    end if;
     update public.deals set status = 'accepted', creator_note = coalesce(v_note, creator_note) where id = d.id returning * into d;
   elsif p_action = 'decline' and d.status = 'offered' then
     update public.deals set status = 'declined', creator_note = coalesce(v_note, creator_note) where id = d.id returning * into d;
   elsif p_action = 'submit' and d.status in ('accepted', 'submitted') then
+    if exists (select 1 from public.deal_items where deal_id = d.id) then
+      raise exception 'Send each video from the offer page';
+    end if;
     if coalesce(p_link, '') !~* '^https?://[^\s]+$' or char_length(p_link) > 500 then
       raise exception 'Add a full link to your content, starting with https://';
     end if;
@@ -338,28 +785,354 @@ begin
 end;
 $$;
 
+-- A creator sends one video (an upload, a link, or both) for review
+create or replace function public.submit_video(
+  p_item uuid, p_file_path text default '', p_file_name text default '', p_file_size bigint default 0,
+  p_file_type text default '', p_link text default '', p_note text default '')
+returns public.submissions language plpgsql security definer set search_path = '' as $$
+declare
+  i      public.deal_items;
+  d      public.deals;
+  c      public.creators;
+  s      public.submissions;
+  v_path text := trim(coalesce(p_file_path, ''));
+  v_link text := trim(coalesce(p_link, ''));
+  v_ver  int;
+  e      text;
+begin
+  select * into i from public.deal_items where id = p_item for update;
+  if not found then
+    raise exception 'Video not found';
+  end if;
+  select * into d from public.deals where id = i.deal_id;
+  if d.creator_id is distinct from auth.uid() then
+    raise exception 'Video not found';
+  end if;
+  if d.status not in ('accepted', 'submitted', 'changes') then
+    raise exception 'This offer isn''t open for uploads';
+  end if;
+  if i.status = 'approved' then
+    raise exception 'This video is already approved';
+  end if;
+  if v_path = '' and v_link = '' then
+    raise exception 'Upload your video or add a link to it';
+  end if;
+  if v_path <> '' then
+    if v_path not like auth.uid()::text || '/' || d.id::text || '/' || i.id::text || '/%'
+       or v_path like '%..%' or char_length(v_path) > 400 then
+      raise exception 'That upload wasn''t recognised. Please try again.';
+    end if;
+    if not exists (select 1 from storage.objects o where o.bucket_id = 'submissions' and o.name = v_path) then
+      raise exception 'We couldn''t find your upload. Please try again.';
+    end if;
+  end if;
+  if v_link <> '' and (v_link !~* '^https?://[^\s]+$' or char_length(v_link) > 500) then
+    raise exception 'Links need to start with https://';
+  end if;
+
+  update public.submissions set status = 'replaced' where item_id = i.id and status = 'pending';
+  select coalesce(max(version), 0) + 1 into v_ver from public.submissions where item_id = i.id;
+  insert into public.submissions (deal_id, item_id, creator_id, version, file_path, file_name, file_size, file_type, link_url, note)
+  values (d.id, i.id, d.creator_id, v_ver, v_path, left(coalesce(p_file_name, ''), 200), greatest(coalesce(p_file_size, 0), 0),
+          left(coalesce(p_file_type, ''), 100), v_link, left(coalesce(p_note, ''), 1000))
+  returning * into s;
+  update public.deal_items set status = 'submitted' where id = i.id;
+  perform private.sync_deal(d.id);
+
+  select * into c from public.creators where id = d.creator_id;
+  perform private.notify(jsonb_build_object(
+    'type', 'admin_new_submission', 'to', private.setting('admin_email'),
+    'name', c.full_name, 'creator_email', c.email, 'deal', private.deal_json(d),
+    'item', jsonb_build_object('title', i.title, 'format', i.format, 'version', v_ver, 'note', s.note)));
+  for e in
+    select x from public.brands b, unnest(b.review_emails) as x where b.id = d.brand_id
+  loop
+    perform private.notify(jsonb_build_object(
+      'type', 'brand_new_submission', 'to', e, 'name', split_part(c.full_name, ' ', 1),
+      'deal', jsonb_build_object('brand', d.brand_name, 'title', d.title),
+      'item', jsonb_build_object('title', i.title, 'format', i.format, 'version', v_ver)));
+  end loop;
+  return s;
+end;
+$$;
+
+-- The brand's reviewer (or the Mavan team) approves a video or asks for changes
+create or replace function public.review_submission(p_submission uuid, p_decision text, p_note text default '')
+returns public.submissions language plpgsql security definer set search_path = '' as $$
+declare
+  s      public.submissions;
+  d      public.deals;
+  i      public.deal_items;
+  c      public.creators;
+  v_team boolean := public.is_admin();
+  v_note text := left(trim(coalesce(p_note, '')), 2000);
+  v_ok   boolean := p_decision = 'approve';
+begin
+  select * into s from public.submissions where id = p_submission for update;
+  if not found then
+    raise exception 'Video not found';
+  end if;
+  select * into d from public.deals where id = s.deal_id;
+  if not v_team and (d.brand_id is null or d.brand_id not in (select private.reviewer_brand_ids())) then
+    raise exception 'Video not found';
+  end if;
+  if p_decision not in ('approve', 'changes') then
+    raise exception 'Choose approve or ask for changes';
+  end if;
+  if s.status <> 'pending' then
+    raise exception 'This version has already been reviewed';
+  end if;
+  if not v_ok and v_note = '' then
+    raise exception 'Tell the creator what to change';
+  end if;
+
+  update public.submissions
+     set status = case when v_ok then 'approved' else 'changes' end,
+         review_note = v_note,
+         reviewed_by = case when v_team then 'mavan' else 'brand' end,
+         reviewer_email = private.my_email(),
+         reviewed_at = now()
+   where id = s.id
+   returning * into s;
+  update public.deal_items set status = case when v_ok then 'approved' else 'changes' end
+   where id = s.item_id returning * into i;
+
+  select * into c from public.creators where id = d.creator_id;
+  if c.email_notifications then
+    perform private.notify(jsonb_build_object(
+      'type', case when v_ok then 'video_approved' else 'video_changes' end,
+      'to', c.email, 'name', c.full_name, 'deal', private.deal_json(d),
+      'item', jsonb_build_object('title', i.title, 'format', i.format, 'version', s.version), 'note', v_note));
+  end if;
+  if not v_team then
+    perform private.notify(jsonb_build_object(
+      'type', 'admin_brand_review', 'to', private.setting('admin_email'), 'name', c.full_name,
+      'decision', case when v_ok then 'approved' else 'changes' end, 'deal', private.deal_json(d),
+      'item', jsonb_build_object('title', i.title, 'format', i.format, 'version', s.version), 'note', v_note));
+  end if;
+  perform private.sync_deal(d.id);
+  return s;
+end;
+$$;
+
+-- ---------- brand review page ----------
+-- Everything a brand reviewer may see, in one call. No fees, emails or creator links.
+create or replace function public.brand_portal()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_ids uuid[];
+begin
+  select array_agg(x) into v_ids from private.reviewer_brand_ids() as x;
+  if v_ids is null then
+    return jsonb_build_object('brands', '[]'::jsonb, 'campaigns', '[]'::jsonb, 'deals', '[]'::jsonb, 'items', '[]'::jsonb, 'submissions', '[]'::jsonb);
+  end if;
+  return jsonb_build_object(
+    'brands', (select jsonb_agg(jsonb_build_object('id', b.id, 'name', b.name) order by b.name)
+                 from public.brands b where b.id = any (v_ids)),
+    'campaigns', coalesce((select jsonb_agg(jsonb_build_object(
+                   'id', c.id, 'brand_id', c.brand_id, 'title', c.title, 'goal', c.goal, 'status', c.status,
+                   'draft_due', c.draft_due, 'post_by', c.post_by, 'creator_count', c.creator_count) order by c.created_at desc)
+                 from public.campaigns c where c.brand_id = any (v_ids) and c.status <> 'draft'), '[]'::jsonb),
+    'deals', coalesce((select jsonb_agg(jsonb_build_object(
+                   'id', d.id, 'brand_id', d.brand_id, 'campaign_id', d.campaign_id, 'title', d.title,
+                   'status', d.status, 'due_date', d.due_date, 'brief', d.brief, 'usage_rights', d.usage_rights,
+                   'creator', jsonb_build_object(
+                     'name', split_part(cr.full_name, ' ', 1) || coalesce(' ' || left(nullif(split_part(cr.full_name, ' ', 2), ''), 1) || '.', ''),
+                     'platform', cr.platform, 'audience', cr.audience, 'city', cr.city)) order by d.created_at desc)
+                 from public.deals d join public.creators cr on cr.id = d.creator_id
+                 where d.brand_id = any (v_ids) and d.status in ('accepted', 'submitted', 'changes', 'completed', 'paid')), '[]'::jsonb),
+    'items', coalesce((select jsonb_agg(to_jsonb(i) order by i.position)
+                 from public.deal_items i join public.deals d on d.id = i.deal_id
+                 where d.brand_id = any (v_ids) and d.status in ('accepted', 'submitted', 'changes', 'completed', 'paid')), '[]'::jsonb),
+    'submissions', coalesce((select jsonb_agg(jsonb_build_object(
+                   'id', s.id, 'deal_id', s.deal_id, 'item_id', s.item_id, 'version', s.version,
+                   'file_path', s.file_path, 'file_name', s.file_name, 'file_type', s.file_type, 'link_url', s.link_url,
+                   'note', s.note, 'status', s.status, 'review_note', s.review_note, 'reviewed_by', s.reviewed_by,
+                   'reviewed_at', s.reviewed_at, 'created_at', s.created_at) order by s.created_at desc)
+                 from public.submissions s join public.deals d on d.id = s.deal_id
+                 where d.brand_id = any (v_ids)), '[]'::jsonb)
+  );
+end;
+$$;
+
+-- ---------- AI matching (team only) ----------
+-- What the matcher needs about a job and every approved creator. Names and emails are
+-- left out: the website only sends the AI what helps it judge the fit.
+create or replace function public.match_context(p_campaign uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  c public.campaigns;
+  b public.brands;
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can run matching';
+  end if;
+  select * into c from public.campaigns where id = p_campaign;
+  if not found then
+    raise exception 'Job not found';
+  end if;
+  select * into b from public.brands where id = c.brand_id;
+  return jsonb_build_object(
+    'campaign', jsonb_build_object(
+      'id', c.id, 'title', c.title, 'goal', c.goal, 'product', c.product, 'key_message', c.key_message,
+      'platforms', c.platforms, 'niches', c.niches, 'audience_sizes', c.audience_sizes, 'location', c.location,
+      'creator_count', c.creator_count, 'creator_fee', c.creator_fee, 'currency', c.currency,
+      'videos', (select coalesce(jsonb_agg(jsonb_build_object('format', e ->> 'format', 'title', e ->> 'title', 'length', e ->> 'length', 'hook', e ->> 'hook')), '[]'::jsonb)
+                   from jsonb_array_elements(c.items) as e)),
+    'brand', jsonb_build_object('name', b.name, 'industry', b.industry, 'city', b.city),
+    'creators', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', cr.id, 'niche', cr.niche, 'platform', cr.platform, 'audience', cr.audience, 'city', cr.city,
+        'bio', cr.bio, 'rates', cr.rates,
+        'rating', n.rating, 'tags', coalesce(n.tags, '{}'), 'followers', n.followers, 'avg_views', n.avg_views,
+        'team_notes', coalesce(n.notes, ''),
+        'completed', (select count(*) from public.deals x where x.creator_id = cr.id and x.status in ('completed', 'paid')),
+        'active', (select count(*) from public.deals x where x.creator_id = cr.id and x.status in ('offered', 'accepted', 'submitted', 'changes')),
+        'declined', (select count(*) from public.deals x where x.creator_id = cr.id and x.status = 'declined'),
+        'videos_reviewed', (select count(distinct s.item_id) from public.submissions s where s.creator_id = cr.id and s.status in ('approved', 'changes')),
+        'approved_first_try', (select count(*) from public.submissions s where s.creator_id = cr.id and s.version = 1 and s.status = 'approved'),
+        'already_offered', exists (select 1 from public.deals x where x.campaign_id = c.id and x.creator_id = cr.id and x.status not in ('declined', 'cancelled'))
+      ))
+      from public.creators cr left join public.creator_notes n on n.creator_id = cr.id
+      where cr.status = 'approved'), '[]'::jsonb)
+  );
+end;
+$$;
+
+create or replace function public.save_matches(p_campaign uuid, p_matches jsonb, p_source text default 'rules')
+returns int language plpgsql security definer set search_path = '' as $$
+declare
+  n int;
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can run matching';
+  end if;
+  if jsonb_typeof(coalesce(p_matches, '[]'::jsonb)) <> 'array' then
+    raise exception 'Bad match list';
+  end if;
+  delete from public.campaign_matches where campaign_id = p_campaign;
+  insert into public.campaign_matches (campaign_id, creator_id, score, reasons, concerns, angle, source)
+  select p_campaign, cr.id,
+         least(greatest(coalesce((m ->> 'score')::numeric, 0), 0), 100)::int,
+         left(coalesce(m ->> 'reasons', ''), 1000),
+         left(coalesce(m ->> 'concerns', ''), 600),
+         left(coalesce(m ->> 'angle', ''), 600),
+         case when p_source = 'ai' then 'ai' else 'rules' end
+  from jsonb_array_elements(p_matches) as m
+  join public.creators cr on cr.id::text = m ->> 'creator_id'
+  on conflict (campaign_id, creator_id) do nothing;
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+
+-- ---------- video files (Supabase Storage) ----------
+-- Files live at  <creator id>/<offer id>/<video id>/<file>  in a private bucket.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('submissions', 'submissions', false, 524288000,
+        array['video/mp4', 'video/quicktime', 'video/webm', 'video/x-m4v', 'video/3gpp',
+              'image/jpeg', 'image/png', 'image/webp', 'image/heic'])
+on conflict (id) do update
+  set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
+create or replace function public.can_upload_submission_file(p_name text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1
+    from public.deal_items i join public.deals d on d.id = i.deal_id
+    where (storage.foldername(p_name))[1] = auth.uid()::text
+      and d.creator_id = auth.uid()
+      and d.id::text = (storage.foldername(p_name))[2]
+      and i.id::text = (storage.foldername(p_name))[3]
+      and d.status in ('accepted', 'submitted', 'changes')
+      and i.status <> 'approved'
+  );
+$$;
+
+create or replace function public.can_view_submission_file(p_name text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select public.is_admin()
+    or (storage.foldername(p_name))[1] = auth.uid()::text
+    or exists (
+      select 1 from public.deals d
+      where d.id::text = (storage.foldername(p_name))[2]
+        and d.brand_id in (select private.reviewer_brand_ids())
+    );
+$$;
+
+drop policy if exists "submission files: creators upload" on storage.objects;
+create policy "submission files: creators upload" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'submissions' and public.can_upload_submission_file(name));
+
+drop policy if exists "submission files: view" on storage.objects;
+create policy "submission files: view" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'submissions' and public.can_view_submission_file(name));
+
+drop policy if exists "submission files: creators remove unsent" on storage.objects;
+create policy "submission files: creators remove unsent" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'submissions'
+         and (storage.foldername(name))[1] = auth.uid()::text
+         and not exists (select 1 from public.submissions s where s.file_path = name));
+
 -- ---------- row level security ----------
-alter table public.creators  enable row level security;
-alter table public.admins    enable row level security;
-alter table public.deals     enable row level security;
-alter table public.posts     enable row level security;
-alter table public.interests enable row level security;
+alter table public.creators         enable row level security;
+alter table public.admins           enable row level security;
+alter table public.brands           enable row level security;
+alter table public.campaigns        enable row level security;
+alter table public.deals            enable row level security;
+alter table public.deal_items       enable row level security;
+alter table public.submissions      enable row level security;
+alter table public.deal_messages    enable row level security;
+alter table public.creator_notes    enable row level security;
+alter table public.campaign_matches enable row level security;
+alter table public.posts            enable row level security;
+alter table public.interests        enable row level security;
 
 -- Start from nothing, then grant only what each role needs
-revoke all on public.creators, public.admins, public.deals, public.posts, public.interests from anon, authenticated;
+revoke all on public.creators, public.admins, public.brands, public.campaigns, public.deals, public.deal_items,
+              public.submissions, public.deal_messages, public.creator_notes, public.campaign_matches,
+              public.posts, public.interests
+  from anon, authenticated;
+
 revoke all on function public.respond_to_deal(uuid, text, text, text) from public, anon;
 revoke all on function public.is_admin() from public, anon;
 revoke all on function public.my_creator_status() from public, anon;
+revoke all on function public.is_brand_reviewer() from public, anon;
+revoke all on function public.create_offer(uuid, jsonb, jsonb) from public, anon;
+revoke all on function public.send_campaign_offers(uuid, uuid[], numeric) from public, anon;
+revoke all on function public.submit_video(uuid, text, text, bigint, text, text, text) from public, anon;
+revoke all on function public.review_submission(uuid, text, text) from public, anon;
+revoke all on function public.brand_portal() from public, anon;
+revoke all on function public.match_context(uuid) from public, anon;
+revoke all on function public.save_matches(uuid, jsonb, text) from public, anon;
+revoke all on function public.can_upload_submission_file(text) from public, anon;
+revoke all on function public.can_view_submission_file(text) from public, anon;
 grant execute on function public.respond_to_deal(uuid, text, text, text) to authenticated;
 grant execute on function public.is_admin() to authenticated;
 grant execute on function public.my_creator_status() to authenticated;
+grant execute on function public.is_brand_reviewer() to authenticated;
+grant execute on function public.create_offer(uuid, jsonb, jsonb) to authenticated;
+grant execute on function public.send_campaign_offers(uuid, uuid[], numeric) to authenticated;
+grant execute on function public.submit_video(uuid, text, text, bigint, text, text, text) to authenticated;
+grant execute on function public.review_submission(uuid, text, text) to authenticated;
+grant execute on function public.brand_portal() to authenticated;
+grant execute on function public.match_context(uuid) to authenticated;
+grant execute on function public.save_matches(uuid, jsonb, text) to authenticated;
+grant execute on function public.can_upload_submission_file(text) to authenticated;
+grant execute on function public.can_view_submission_file(text) to authenticated;
 
 grant select on public.creators to authenticated;
-grant update (full_name, platform, profile_url, audience, niche, city, bio, email_notifications, status)
+grant update (full_name, platform, profile_url, audience, niche, city, bio, rates, payout_method, payout_details,
+              email_notifications, status)
   on public.creators to authenticated;
 grant select on public.admins to authenticated;
-grant select, insert, update, delete on public.deals to authenticated;
-grant select, insert, update, delete on public.posts to authenticated;
+grant select, insert, update, delete on public.brands, public.campaigns, public.deals, public.deal_items,
+              public.creator_notes, public.campaign_matches, public.posts
+  to authenticated;
+grant select, update, delete on public.submissions to authenticated;
+grant select, insert on public.deal_messages to authenticated;
 grant select, insert, delete on public.interests to authenticated;
 
 drop policy if exists "creators: read own, admin reads all" on public.creators;
@@ -376,6 +1149,22 @@ drop policy if exists "admins: see own row" on public.admins;
 create policy "admins: see own row" on public.admins
   for select to authenticated using (user_id = auth.uid());
 
+drop policy if exists "brands: team only" on public.brands;
+create policy "brands: team only" on public.brands
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "campaigns: team only" on public.campaigns;
+create policy "campaigns: team only" on public.campaigns
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "creator notes: team only" on public.creator_notes;
+create policy "creator notes: team only" on public.creator_notes
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "matches: team only" on public.campaign_matches;
+create policy "matches: team only" on public.campaign_matches
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
 drop policy if exists "deals: creator reads own, admin reads all" on public.deals;
 create policy "deals: creator reads own, admin reads all" on public.deals
   for select to authenticated using (creator_id = auth.uid() or public.is_admin());
@@ -383,6 +1172,40 @@ create policy "deals: creator reads own, admin reads all" on public.deals
 drop policy if exists "deals: admin writes" on public.deals;
 create policy "deals: admin writes" on public.deals
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "videos: creator reads own, admin reads all" on public.deal_items;
+create policy "videos: creator reads own, admin reads all" on public.deal_items
+  for select to authenticated using (
+    public.is_admin() or exists (select 1 from public.deals d where d.id = deal_id and d.creator_id = auth.uid()));
+
+drop policy if exists "videos: admin writes" on public.deal_items;
+create policy "videos: admin writes" on public.deal_items
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "submissions: creator reads own, admin reads all" on public.submissions;
+create policy "submissions: creator reads own, admin reads all" on public.submissions
+  for select to authenticated using (creator_id = auth.uid() or public.is_admin());
+
+drop policy if exists "submissions: admin edits" on public.submissions;
+create policy "submissions: admin edits" on public.submissions
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "submissions: admin deletes" on public.submissions;
+create policy "submissions: admin deletes" on public.submissions
+  for delete to authenticated using (public.is_admin());
+
+drop policy if exists "messages: creator reads own, admin reads all" on public.deal_messages;
+create policy "messages: creator reads own, admin reads all" on public.deal_messages
+  for select to authenticated using (
+    public.is_admin() or exists (select 1 from public.deals d where d.id = deal_id and d.creator_id = auth.uid()));
+
+drop policy if exists "messages: creator or team writes" on public.deal_messages;
+create policy "messages: creator or team writes" on public.deal_messages
+  for insert to authenticated with check (
+    author_id = auth.uid() and (
+      (from_team and public.is_admin())
+      or (not from_team and exists (select 1 from public.deals d where d.id = deal_id and d.creator_id = auth.uid()))
+    ));
 
 drop policy if exists "posts: creators read, admin reads all" on public.posts;
 create policy "posts: creators read, admin reads all" on public.posts
@@ -430,8 +1253,12 @@ create policy "interests: remove own" on public.interests
 --    and save the result in Vercel > Project > Settings > Environment Variables
 --    as NOTIFY_SECRET. Don't share it in chat or email.
 --
--- 3. (Optional) Send creator-side alerts for your own admin actions to a
---    different inbox:
+-- 3. Video size: the bucket allows files up to 500 MB, but Supabase's Free plan
+--    caps every upload at 50 MB. On a paid plan, raise "Upload file size limit"
+--    in Storage > Settings. Creators can always send a link instead
+--    (Google Drive, Dropbox, WeTransfer).
+--
+-- 4. (Optional) Send team alerts to a different inbox:
 --
 --      update private.settings set value = 'you@example.com' where key = 'admin_email';
 -- =====================================================================
