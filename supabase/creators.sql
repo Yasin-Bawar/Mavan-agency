@@ -369,6 +369,8 @@ begin
       left(coalesce(m ->> 'city', ''), 80)
     )
     on conflict (id) do nothing;
+    update public.invites set status = 'joined', updated_at = now()
+    where email = lower(new.email) and status <> 'unsubscribed';
   end if;
   return new;
 end;
@@ -1248,6 +1250,153 @@ create policy "interests: approved creators add own" on public.interests
 drop policy if exists "interests: remove own" on public.interests;
 create policy "interests: remove own" on public.interests
   for delete to authenticated using (creator_id = auth.uid());
+
+-- =====================================================================
+-- Creator invites: the team imports creators, then emails them an invite to join
+-- (lib/invites.js sends through Resend). Everyone gets a one-click unsubscribe; an
+-- unsubscribed email is never sent to again, even if it's imported later.
+-- =====================================================================
+create table if not exists public.invites (
+  id          uuid primary key default gen_random_uuid(),
+  email       text not null unique check (email = lower(email) and email ~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]{2,}$' and char_length(email) <= 200),
+  first_name  text not null default '' check (char_length(first_name) <= 80),
+  handle      text not null default '' check (char_length(handle) <= 120),
+  platform    text not null default '' check (char_length(platform) <= 40),
+  niche       text not null default '' check (char_length(niche) <= 80),
+  city        text not null default '' check (char_length(city) <= 80),
+  -- Where the email came from (proof of consent under Canada's anti-spam law)
+  source      text not null check (source in ('profile', 'website', 'shared')),
+  source_note text not null default '' check (char_length(source_note) <= 300),
+  status      text not null default 'new' check (status in ('new', 'sending', 'sent', 'failed', 'joined', 'unsubscribed')),
+  error       text not null default '' check (char_length(error) <= 500),
+  token       uuid not null unique default gen_random_uuid(),
+  sent_at     timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists invites_status on public.invites (status, created_at);
+
+create table if not exists public.email_optouts (
+  email      text primary key check (email = lower(email)),
+  created_at timestamptz not null default now()
+);
+
+create or replace function private.invites_before_write()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  new.email := lower(trim(new.email));
+  new.updated_at := now();
+  if tg_op = 'INSERT' then
+    if exists (select 1 from public.email_optouts o where o.email = new.email) then
+      new.status := 'unsubscribed';
+    elsif exists (select 1 from public.creators c where lower(c.email) = new.email) then
+      new.status := 'joined';
+    else
+      new.status := 'new';
+    end if;
+    new.sent_at := null;
+  end if;
+  -- An unsubscribe can't be undone from the admin
+  if tg_op = 'UPDATE' and old.status = 'unsubscribed' then
+    new.status := 'unsubscribed';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists invites_before_write on public.invites;
+create trigger invites_before_write before insert or update on public.invites
+  for each row execute function private.invites_before_write();
+
+alter table public.invites enable row level security;
+alter table public.email_optouts enable row level security;
+drop policy if exists "invites: team" on public.invites;
+create policy "invites: team" on public.invites for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "optouts: team reads" on public.email_optouts;
+create policy "optouts: team reads" on public.email_optouts for select to authenticated using (public.is_admin());
+revoke all on public.invites, public.email_optouts from anon;
+grant select, insert, update, delete on public.invites to authenticated;
+grant select on public.email_optouts to authenticated;
+
+-- Take up to p_limit invites that can be sent (not sent yet, not unsubscribed, not
+-- already a creator) and mark them 'sending' so two tabs can't send them twice.
+create or replace function public.claim_invites(p_ids uuid[], p_limit int default 50)
+returns table (id uuid, email text, first_name text, handle text, platform text, niche text, city text, source text, token uuid)
+language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can send invites';
+  end if;
+  update public.invites i set status = 'joined'
+  where i.id = any (p_ids) and i.status in ('new', 'failed')
+    and exists (select 1 from public.creators c where lower(c.email) = i.email);
+  update public.invites i set status = 'unsubscribed'
+  where i.id = any (p_ids) and i.status in ('new', 'failed')
+    and exists (select 1 from public.email_optouts o where o.email = i.email);
+  return query
+  update public.invites i set status = 'sending', error = ''
+  where i.id in (
+    select x.id from public.invites x
+    where x.id = any (p_ids) and x.status in ('new', 'failed')
+    order by x.created_at
+    limit least(greatest(coalesce(p_limit, 50), 1), 100)
+    for update skip locked)
+  returning i.id, i.email, i.first_name, i.handle, i.platform, i.niche, i.city, i.source, i.token;
+end;
+$$;
+
+-- Record what Resend said: [{ "id": "...", "ok": true } | { "id": "...", "ok": false, "error": "..." }]
+create or replace function public.finish_invites(p_results jsonb)
+returns int language plpgsql security definer set search_path = '' as $$
+declare
+  r jsonb;
+  n int := 0;
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can send invites';
+  end if;
+  if jsonb_typeof(p_results) <> 'array' then
+    return 0;
+  end if;
+  for r in select * from jsonb_array_elements(p_results) loop
+    if coalesce(r ->> 'id', '') !~ '^[0-9a-fA-F-]{36}$' then
+      continue;
+    end if;
+    update public.invites
+    set status = case when (r ->> 'ok')::boolean then 'sent' else 'failed' end,
+        sent_at = case when (r ->> 'ok')::boolean then now() else sent_at end,
+        error = case when (r ->> 'ok')::boolean then '' else left(coalesce(r ->> 'error', 'Not sent'), 500) end
+    where id = (r ->> 'id')::uuid and status = 'sending';
+    n := n + 1;
+  end loop;
+  return n;
+end;
+$$;
+
+-- The unsubscribe link in every invite (no login needed; the token is the key)
+create or replace function public.unsubscribe_invite(p_token uuid)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  v_email text;
+begin
+  select email into v_email from public.invites where token = p_token;
+  if v_email is null then
+    return false;
+  end if;
+  insert into public.email_optouts (email) values (v_email) on conflict do nothing;
+  update public.invites set status = 'unsubscribed' where email = v_email;
+  return true;
+end;
+$$;
+
+revoke all on function public.claim_invites(uuid[], int) from public, anon;
+revoke all on function public.finish_invites(jsonb) from public, anon;
+revoke all on function public.unsubscribe_invite(uuid) from public;
+grant execute on function public.claim_invites(uuid[], int) to authenticated;
+grant execute on function public.finish_invites(jsonb) to authenticated;
+grant execute on function public.unsubscribe_invite(uuid) to anon, authenticated;
+
 
 -- =====================================================================
 -- AFTER YOU RUN THIS

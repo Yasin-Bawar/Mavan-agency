@@ -647,12 +647,22 @@ a.a-stat:hover { border-color: rgba(255, 90, 31, 0.4); transform: translateY(-2p
 .job-video { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 3px 0; font-size: 13.5px; }
 .vversions .review-actions { margin-top: 2px; }
 
+.grid-2--even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.invite-import, .invite-tpl { display: grid; gap: 14px; }
+.invite-import .field, .invite-tpl .field { margin: 0; }
+.invite-tpl textarea { min-height: 240px; font-size: 14px; line-height: 1.55; }
+.invite-send .form-actions { flex-wrap: wrap; margin-top: 14px; }
+.invite-send select { height: 46px; padding: 0 34px 0 14px; border-radius: 999px; border: 1px solid var(--app-line-2); background: #fff; font: inherit; font-size: 14px; }
+.card-head button.link { font-size: 13.5px; font-weight: 600; color: var(--accent-ink); }
+.mail-preview { width: 100%; height: min(60vh, 560px); border: 1px solid var(--app-line); border-radius: 14px; background: #fff; }
+.modal:has(.mail-preview) { width: min(680px, calc(100vw - 32px)); }
+
 /* ==========================================================================
    Responsive
    ========================================================================== */
 @media (max-width: 1100px) {
   .a-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grid-2 { grid-template-columns: 1fr; }
+  .grid-2, .grid-2--even { grid-template-columns: 1fr; }
   .deal-grid { grid-template-columns: 1fr; }
   .deal-side { position: static; }
   .review-grid { grid-template-columns: 1fr; }

@@ -29,7 +29,111 @@
     deals: ['Offers', 'Every offer and where it stands.'],
     payouts: ['Payouts', 'Approved work to pay, and what you’ve paid.'],
     posts: ['Opportunities', 'Open briefs and updates every creator sees.'],
+    invites: ['Invites', 'Email creators an invite to join Mavan, in small batches.'],
   };
+  const INVITE_STATUS = { new: ['Not sent', ''], sending: ['Sending', 'warn'], sent: ['Sent', 'info'], failed: ['Failed', 'bad'], joined: ['Joined', 'ok'], unsubscribed: ['Unsubscribed', 'bad'] };
+  const SOURCES = { profile: 'Public on their social profile', website: 'Listed on their website', shared: 'They gave it to us' };
+  // Keep in step with DEFAULT_TEMPLATE in lib/invites.js
+  const INVITE_TEMPLATE = {
+    sender: 'The Mavan team',
+    subject: 'An invite for {first_name|you}: paid brand deals with Mavan',
+    body: `Hi {first_name|there},
+
+I came across your {platform|} content and liked what you're making.
+
+I'm reaching out from Mavan Creator Partnerships. We connect creators with local and Canadian brands that want paid Reels, TikToks and Stories. We find the brand, write a clear brief for every video and handle the agreement. You make the content and get paid.
+
+It's free to join, with no fees or contracts. Small creators are welcome, and you see every offer in your dashboard before you say yes.
+
+You can join in 2 minutes: {join_link}`,
+  };
+  const TPL_KEY = 'mavan.inviteTemplate';
+  const loadTpl = () => {
+    try {
+      const t = JSON.parse(localStorage.getItem(TPL_KEY) || 'null');
+      return t && t.body ? { ...INVITE_TEMPLATE, ...t } : { ...INVITE_TEMPLATE };
+    } catch {
+      return { ...INVITE_TEMPLATE };
+    }
+  };
+  const saveTpl = (t) => {
+    try {
+      localStorage.setItem(TPL_KEY, JSON.stringify(t));
+    } catch {
+      /* private mode: the template just isn't remembered */
+    }
+  };
+
+  /* ---------- CSV import ---------- */
+  const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  function parseCsv(text) {
+    const src = String(text || '').replace(/^\uFEFF/, '');
+    const firstLine = src.split(/\r?\n/)[0] || '';
+    const delim = [',', ';', '\t'].map((d) => [d, firstLine.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let quoted = false;
+    for (let i = 0; i < src.length; i += 1) {
+      const ch = src[i];
+      if (quoted) {
+        if (ch === '"' && src[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else if (ch === '"') quoted = false;
+        else cell += ch;
+      } else if (ch === '"' && cell === '') quoted = true;
+      else if (ch === delim) {
+        row.push(cell);
+        cell = '';
+      } else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && src[i + 1] === '\n') i += 1;
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = '';
+      } else cell += ch;
+    }
+    row.push(cell);
+    rows.push(row);
+    return rows.map((r) => r.map((c) => c.trim())).filter((r) => r.some(Boolean));
+  }
+  /** Turn rows into invites. Finds columns by their header; without headers, finds the email cell. */
+  function rowsToInvites(rows) {
+    if (!rows.length) return [];
+    const head = rows[0].map((h) => h.toLowerCase());
+    const hasHead = !head.some((h) => EMAIL.test(h));
+    const col = (re) => (hasHead ? head.findIndex((h) => re.test(h)) : -1);
+    const c = {
+      email: col(/e-?mail/),
+      first: col(/^first|first.?name/),
+      name: col(/^(full.?)?name$|creator|contact/),
+      handle: col(/handle|user.?name|^@|instagram|tiktok|account/),
+      platform: col(/platform|network|channel/),
+      niche: col(/niche|category|topic|industry/),
+      city: col(/city|location|town|based/),
+    };
+    const get = (r, i) => (i >= 0 ? String(r[i] || '').trim() : '');
+    return (hasHead ? rows.slice(1) : rows).map((r) => {
+      const email = (get(r, c.email) || r.find((x) => EMAIL.test(String(x).trim())) || '').trim().toLowerCase().replace(/^mailto:/, '');
+      const full = get(r, c.name);
+      let handle = get(r, c.handle);
+      if (handle && !/^https?:/i.test(handle) && !handle.startsWith('@') && !/\s/.test(handle)) handle = `@${handle}`;
+      // A column called "Instagram" / "TikTok" / "YouTube" tells us the platform too
+      const fromHead = c.handle >= 0 ? (/tiktok/.test(head[c.handle]) ? 'TikTok' : /youtube/.test(head[c.handle]) ? 'YouTube' : /instagram/.test(head[c.handle]) ? 'Instagram' : '') : '';
+      const plat = get(r, c.platform) || fromHead || (/tiktok/i.test(handle) ? 'TikTok' : /youtube/i.test(handle) ? 'YouTube' : /instagram/i.test(handle) ? 'Instagram' : '');
+      // "Khan, Sara" -> Sara
+      const given = full.includes(',') ? full.split(',')[1] : full;
+      return {
+        email,
+        first_name: (get(r, c.first) || given.trim().split(/\s+/)[0] || '').replace(/[^\p{L}\p{M}'’ -]/gu, '').slice(0, 80),
+        handle: handle.slice(0, 120),
+        platform: plat.slice(0, 40),
+        niche: get(r, c.niche).slice(0, 80),
+        city: get(r, c.city).slice(0, 80),
+      };
+    });
+  }
 
   async function start() {
     const sb = await M.client();
@@ -73,8 +177,8 @@
 
     const user = sess.session.user;
     const state = {
-      creators: [], notes: [], brands: [], jobs: [], matches: [], deals: [], items: [], subs: [], msgs: [], posts: [], interests: [],
-      q: '', filter: 'all', matchInfo: {},
+      creators: [], notes: [], brands: [], jobs: [], matches: [], deals: [], items: [], subs: [], msgs: [], posts: [], interests: [], invites: [],
+      q: '', filter: 'all', matchInfo: {}, inviteFilter: 'all', tpl: loadTpl(), inviteBusy: false,
     };
 
     async function load() {
@@ -82,10 +186,13 @@
       const res = await Promise.all([
         q('creators'), sb.from('creator_notes').select('*'), q('brands', 'name', true), q('campaigns'), sb.from('campaign_matches').select('*').order('score', { ascending: false }),
         q('deals'), q('deal_items', 'position', true), q('submissions', 'version'), q('deal_messages', 'created_at', true), q('posts'), sb.from('interests').select('*'),
+        // Invites need the latest creators.sql; the rest of the admin works without it
+        q('invites').then((r) => (r.error ? { data: [], missing: true } : r)),
       ]);
       const err = res.find((r) => r.error);
       if (err) throw err.error;
-      [state.creators, state.notes, state.brands, state.jobs, state.matches, state.deals, state.items, state.subs, state.msgs, state.posts, state.interests] = res.map((r) => r.data || []);
+      [state.creators, state.notes, state.brands, state.jobs, state.matches, state.deals, state.items, state.subs, state.msgs, state.posts, state.interests, state.invites] = res.map((r) => r.data || []);
+      state.invitesMissing = !!res[11].missing;
     }
     try {
       await load();
@@ -292,6 +399,76 @@
           ${paid.length ? `<section class="card"><div class="card-head"><h2>Paid</h2></div><div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Offer</th><th>Paid</th><th>Reference</th><th class="num">Amount</th></tr></thead><tbody>${paid
             .map((d) => `<tr><td>${who(creatorById(d.creator_id))}</td><td><a href="#deal/${esc(d.id)}">${esc(d.brand_name)} · ${esc(d.title)}</a></td><td>${esc(fmtDate(d.paid_at || d.updated_at))}</td><td>${esc(d.payout_ref || '-')}</td><td class="num">${esc(money(d.fee, d.currency))}</td></tr>`)
             .join('')}</tbody></table></div></section>` : ''}`;
+      },
+
+      invites() {
+        if (state.invitesMissing) return empty('i-mail', 'One more step', 'Run the latest supabase/creators.sql in Supabase to turn on invites.');
+        const all = state.invites;
+        const n = (...st) => all.filter((i) => st.includes(i.status)).length;
+        const ready = n('new', 'failed');
+        const t = state.tpl;
+        const f = state.inviteFilter;
+        const list = all.filter((i) => f === 'all' || (f === 'ready' ? ['new', 'failed'].includes(i.status) : i.status === f));
+        const q = state.q.toLowerCase();
+        const shown = q ? list.filter((i) => [i.email, i.first_name, i.handle, i.niche, i.city].join(' ').toLowerCase().includes(q)) : list;
+        return `
+          <div class="a-stats">
+            <div class="a-stat"><span class="a-stat-ico">${icon('i-inbox')}</span><span><b>${ready}</b><small>Ready to send</small></span></div>
+            <div class="a-stat"><span class="a-stat-ico">${icon('i-mail')}</span><span><b>${n('sent')}</b><small>Sent</small></span></div>
+            <div class="a-stat"><span class="a-stat-ico">${icon('i-check')}</span><span><b>${n('joined')}</b><small>Joined</small></span></div>
+            <div class="a-stat"><span class="a-stat-ico">${icon('i-x-circle')}</span><span><b>${n('unsubscribed')}</b><small>Unsubscribed</small></span></div>
+          </div>
+          <div class="grid-2 grid-2--even">
+            <section class="card">
+              <div class="card-head"><h2>1. Add creators</h2></div>
+              <form class="invite-import" data-import novalidate>
+                <label class="drop"><input type="file" name="file" accept=".csv,.tsv,.txt,text/csv"><span class="drop-ico">${icon('i-file')}</span><span class="drop-text"><b data-file-label>Choose a CSV file</b><small>From Excel or Google Sheets: File &gt; Download &gt; CSV</small></span></label>
+                <details class="vupload-more"><summary>Or paste the list</summary><div class="field"><label for="inv-paste" class="sr-only">Paste</label><textarea id="inv-paste" name="paste" rows="5" placeholder="email, name, handle, platform, niche, city&#10;sara@example.com, Sara Khan, @sara.eats, Instagram, Food, Halifax"></textarea></div></details>
+                <p class="offer-note">Columns we read: email (needed), name or first name, handle, platform, niche, city. Duplicates, existing creators and anyone who unsubscribed are skipped.</p>
+                <div class="field"><label for="inv-src">Where did you get these emails?</label>
+                  <select id="inv-src" name="source" required><option value="">Choose one</option>${Object.entries(SOURCES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
+                  <small class="hint">Only invite people who made their email public for business, or gave it to you. Never a bought or scraped list.</small></div>
+                <div class="field"><label for="inv-note">Note <span class="opt">(optional, e.g. “Instagram bios, Dec 2026”)</span></label><input id="inv-note" name="note" maxlength="300"></div>
+                <div class="a-msg a-msg--bad" data-error role="alert" hidden></div>
+                <button class="a-btn a-btn--dark" type="submit">${icon('i-plus')}Add to the list</button>
+              </form>
+            </section>
+            <section class="card">
+              <div class="card-head"><h2>2. Your email</h2><button type="button" class="link" data-tpl-reset>Reset</button></div>
+              <form class="invite-tpl" data-tpl novalidate>
+                <div class="field"><label for="tpl-sender">Signed by</label><input id="tpl-sender" name="sender" maxlength="80" value="${esc(t.sender)}"></div>
+                <div class="field"><label for="tpl-subject">Subject</label><input id="tpl-subject" name="subject" maxlength="160" value="${esc(t.subject)}"></div>
+                <div class="field"><label for="tpl-body">Message</label><textarea id="tpl-body" name="body" rows="11" maxlength="4000">${esc(t.body)}</textarea>
+                  <small class="hint">Personalise with {first_name}, {handle}, {platform}, {niche}, {city}. Add a fallback for blanks like {first_name|there}. {join_link} is the sign-up link. Your postal address and an unsubscribe link are added at the bottom automatically.</small></div>
+                <div class="form-actions"><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-preview>${icon('i-eye')}Preview</button><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-test-send>${icon('i-mail')}Send me a test</button></div>
+              </form>
+            </section>
+          </div>
+          <section class="card invite-send">
+            <div class="card-head"><h2>3. Send</h2></div>
+            <p class="offer-note">${ready ? `<b style="color:var(--ink)">${ready} creator${ready === 1 ? '' : 's'} ready.</b> ` : ''}Send in small batches. A domain that’s new to bulk email should start with about 25–50 a day, then grow, so invites land in inboxes and not spam. Reply to everyone who answers.</p>
+            <div class="form-actions">
+              <label class="sr-only" for="inv-batch">How many</label>
+              <select id="inv-batch" data-batch>${[10, 25, 50].map((x) => `<option value="${x}"${x === 25 ? ' selected' : ''}>${x} at a time</option>`).join('')}</select>
+              <button type="button" class="a-btn a-btn--accent" data-send-invites ${ready && !state.inviteBusy ? '' : 'disabled'}>${icon('i-arrow')}Send the next batch</button>
+            </div>
+          </section>
+          <section class="card">
+            <div class="admin-tools">
+              <input type="search" placeholder="Search email, name, handle, niche, city" value="${esc(state.q)}" data-q aria-label="Search invites">
+              <select data-invite-filter aria-label="Filter by status">${[['all', 'Everyone'], ['ready', 'Ready to send'], ['sent', 'Sent'], ['failed', 'Failed'], ['joined', 'Joined'], ['unsubscribed', 'Unsubscribed']].map(([v, l]) => `<option value="${v}"${v === f ? ' selected' : ''}>${l}</option>`).join('')}</select>
+            </div>
+            ${shown.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Profile</th><th>Source</th><th>Status</th><th></th></tr></thead><tbody>${shown
+              .slice(0, 500)
+              .map((i) => `<tr data-invite="${esc(i.id)}">
+                <td><b>${esc(i.first_name || '-')}</b><small>${esc(i.email)}</small></td>
+                <td>${esc([i.handle, i.platform].filter(Boolean).join(' · ') || '-')}<small>${esc([i.niche, i.city].filter(Boolean).join(' · '))}</small></td>
+                <td><small>${esc(SOURCES[i.source] || i.source)}${i.source_note ? ` · ${esc(i.source_note)}` : ''}</small></td>
+                <td>${pill(INVITE_STATUS, i.status)}<small>${i.status === 'failed' ? esc(i.error) : i.sent_at ? `Sent ${esc(ago(i.sent_at))}` : `Added ${esc(ago(i.created_at))}`}</small></td>
+                <td class="row-actions">${['new', 'failed'].includes(i.status) ? `<button type="button" class="a-btn a-btn--ghost a-btn--sm" data-invite-remove>Remove</button>` : i.status === 'sending' && Date.now() - new Date(i.updated_at) > 15 * 60000 ? `<button type="button" class="a-btn a-btn--ghost a-btn--sm" data-invite-reset title="Stuck: check Resend before sending again">Mark failed</button>` : ''}</td>
+              </tr>`)
+              .join('')}</tbody></table></div>${shown.length > 500 ? `<p class="offer-note">Showing the first 500 of ${shown.length}. Search to find others.</p>` : ''}` : empty('i-mail', all.length ? 'Nobody here' : 'No creators added yet', all.length ? 'Try another filter.' : 'Add your list above. Nothing is sent until you press Send.')}
+          </section>`;
       },
 
       posts() {
@@ -952,6 +1129,116 @@
       }
     }
 
+    /* ---------- invites ---------- */
+    async function inviteApi(payload) {
+      const { data } = await sb.auth.getSession();
+      if (!data.session) throw new Error('Please log in again.');
+      const res = await fetch(`${M.base}api/invites`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` },
+        body: JSON.stringify({ template: state.tpl, ...payload }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.ok) throw new Error(out.error || `Something went wrong (${res.status}). Please try again.`);
+      return out;
+    }
+    const sampleId = () => (state.invites.find((i) => ['new', 'failed'].includes(i.status)) || state.invites[0] || {}).id;
+
+    async function importInvites(form) {
+      const errBox = $('[data-error]', form);
+      showError(errBox, '');
+      const source = form.elements.source.value;
+      const file = form.elements.file.files[0];
+      const pasted = String(form.elements.paste.value || '').trim();
+      if (!file && !pasted) return showError(errBox, 'Choose a CSV file or paste your list.');
+      if (!source) return showError(errBox, 'Say where these emails came from.');
+      if (file && file.size > 5e6) return showError(errBox, 'That file is over 5 MB. Split it into smaller files.');
+      if (file && /\.xlsx?$/i.test(file.name)) return showError(errBox, 'That’s an Excel file. Save it as CSV first (File > Save As > CSV).');
+      const text = file ? await file.text() : pasted;
+      const rows = rowsToInvites(parseCsv(text));
+      const seen = new Set();
+      const good = [];
+      let bad = 0;
+      rows.forEach((r) => {
+        if (!EMAIL.test(r.email) || r.email.length > 200) return (bad += 1);
+        if (seen.has(r.email)) return;
+        seen.add(r.email);
+        good.push({ ...r, source, source_note: String(form.elements.note.value || '').trim().slice(0, 300) });
+      });
+      if (!good.length) return showError(errBox, 'No email addresses found. Check the file has an email column.');
+      if (good.length > 2000) return showError(errBox, `That’s ${good.length} people. Add up to 2,000 at a time.`);
+      const already = good.filter((r) => state.invites.some((i) => i.email === r.email)).length;
+      const btn = $('button[type="submit"]', form);
+      busy(btn, true);
+      let added = 0;
+      try {
+        for (let k = 0; k < good.length; k += 500) {
+          const { data, error } = await sb.from('invites').upsert(good.slice(k, k + 500), { onConflict: 'email', ignoreDuplicates: true }).select('id');
+          if (error) throw error;
+          added += (data || []).length;
+        }
+      } catch (err) {
+        busy(btn, false);
+        return showError(errBox, friendly(err));
+      }
+      busy(btn, false);
+      await refresh();
+      const skipped = good.length - added;
+      toast(`${added} added.${skipped || already ? ` ${skipped || already} already on the list.` : ''}${bad ? ` ${bad} row${bad === 1 ? '' : 's'} without a valid email skipped.` : ''}`);
+    }
+
+    async function previewInvite() {
+      let out;
+      try {
+        out = await inviteApi({ action: 'preview', id: sampleId() });
+      } catch (err) {
+        return toast(friendly(err), true);
+      }
+      await modal({
+        title: out.subject,
+        sub: `Preview${sampleId() ? ' with the first person on your list' : ' with a sample creator'}. To: ${esc((state.invites.find((i) => i.id === sampleId()) || {}).email || 'sara@example.com')}${out.missingAddress ? '<br><b style="color:var(--bad)">Add NOTIFY_ADDRESS (your postal address) in Vercel before sending.</b>' : ''}`,
+        submit: 'Looks good',
+        body: `<iframe class="mail-preview" title="Email preview" sandbox srcdoc="${esc(out.html)}"></iframe>`,
+        onSubmit: async () => {},
+      });
+    }
+
+    async function testInvite(btn) {
+      busy(btn, true);
+      try {
+        const out = await inviteApi({ action: 'test', id: sampleId() });
+        toast(`Test sent to ${out.to}. Check your inbox (and spam).`);
+      } catch (err) {
+        toast(friendly(err), true);
+      }
+      busy(btn, false);
+    }
+
+    async function sendInvites() {
+      const ready = state.invites.filter((i) => ['new', 'failed'].includes(i.status));
+      const size = Number(($('[data-batch]') || {}).value) || 25;
+      const n = Math.min(size, ready.length);
+      if (!n) return;
+      const ok = await modal({
+        title: `Send ${n} invite${n === 1 ? '' : 's'}?`,
+        sub: 'They go out from your domain through Resend, one email per person. This can’t be undone.',
+        submit: `Send ${n}`,
+        body: `<p class="offer-note">First: ${ready.slice(0, 3).map((i) => esc(i.email)).join(', ')}${n > 3 ? ` and ${n - 3} more` : ''}.</p>
+          <label class="a-check"><input type="checkbox" name="confirm" required><span>These people made their email public for business or gave it to us, and I’ve sent myself a test.</span></label>`,
+        onSubmit: async (_f, d) => {
+          if (!d.confirm) throw new Error('Please tick the box to confirm.');
+          state.inviteBusy = true;
+          const out = await inviteApi({ action: 'send', ids: ready.slice(0, n).map((i) => i.id), limit: n }).finally(() => (state.inviteBusy = false));
+          state.lastSend = out;
+        },
+      });
+      if (!ok) return;
+      const r = state.lastSend || {};
+      await refresh();
+      if (r.sent) toast(`${r.sent} invite${r.sent === 1 ? '' : 's'} sent.${r.failed ? ` ${r.failed} failed: ${r.error || 'see the list'}.` : ''}`);
+      else toast(r.error || r.note || 'Nothing was sent.', true);
+    }
+
     /* ---------- events ---------- */
     $('#view').addEventListener('click', async (e) => {
       const t = (sel) => e.target.closest(sel);
@@ -964,6 +1251,25 @@
       if ((el = t('[data-match]'))) return runMatch(el.dataset.match);
       if ((el = t('[data-review]'))) return review(el.dataset.sub, el.dataset.review);
       if ((el = t('[data-pay]'))) return markPaid(el.dataset.pay);
+      if (t('[data-preview]')) return previewInvite();
+      if ((el = t('[data-test-send]'))) return testInvite(el);
+      if (t('[data-send-invites]')) return sendInvites();
+      if (t('[data-tpl-reset]')) {
+        if (!window.confirm('Go back to the original email text?')) return;
+        state.tpl = { ...INVITE_TEMPLATE };
+        saveTpl(state.tpl);
+        return render();
+      }
+      if ((el = t('[data-invite-remove]'))) {
+        const { error } = await sb.from('invites').delete().eq('id', el.closest('[data-invite]').dataset.invite);
+        if (error) return toast(friendly(error), true);
+        return refresh();
+      }
+      if ((el = t('[data-invite-reset]'))) {
+        const { error } = await sb.from('invites').update({ status: 'failed', error: 'Marked failed by hand. Check Resend before sending again.' }).eq('id', el.closest('[data-invite]').dataset.invite);
+        if (error) return toast(friendly(error), true);
+        return refresh();
+      }
 
       if (t('[data-item-add]')) {
         const box = $('[data-items]');
@@ -1006,6 +1312,12 @@
     });
 
     $('#view').addEventListener('input', (e) => {
+      const tpl = e.target.closest('[data-tpl]');
+      if (tpl) {
+        state.tpl = { sender: tpl.elements.sender.value, subject: tpl.elements.subject.value, body: tpl.elements.body.value };
+        saveTpl(state.tpl);
+        return;
+      }
       const card = e.target.closest('[data-item]');
       if (card && e.target.dataset.k === 'title') $('[data-item-title]', card).textContent = e.target.value || 'New video';
       const form = e.target.closest('#job-form');
@@ -1048,6 +1360,17 @@
         toast('Job updated.');
         return refresh();
       }
+      const inf = e.target.closest('[data-invite-filter]');
+      if (inf) {
+        state.inviteFilter = inf.value;
+        return render();
+      }
+      if (e.target.matches('[data-import] input[type="file"]')) {
+        const file = e.target.files[0];
+        $('[data-file-label]', e.target.closest('form')).textContent = file ? file.name : 'Choose a CSV file';
+        e.target.closest('.drop').classList.toggle('has-file', !!file);
+        return;
+      }
       const f = e.target.closest('[data-filter]');
       if (f) {
         state.filter = f.value;
@@ -1081,6 +1404,14 @@
         toast(id ? 'Job saved.' : 'Job created.');
         // New, ready jobs: find creators straight away
         if (row.status === 'open' && (!id || !state.matches.some((m) => m.campaign_id === id))) runMatch(res.data.id);
+        return;
+      }
+      if (form.matches('[data-import]')) {
+        e.preventDefault();
+        return importInvites(form);
+      }
+      if (form.matches('[data-tpl]')) {
+        e.preventDefault();
         return;
       }
       if (form.matches('[data-send-offers]')) {

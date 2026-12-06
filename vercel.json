@@ -5,6 +5,9 @@
   "functions": {
     "api/match.js": {
       "maxDuration": 60
+    },
+    "api/invites.js": {
+      "maxDuration": 30
     }
   }
 }
