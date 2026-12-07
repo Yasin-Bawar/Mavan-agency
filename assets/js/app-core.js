@@ -107,7 +107,7 @@
     el.classList.toggle('is-bad', bad);
     el.classList.add('is-on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('is-on'), 3200);
+    toastTimer = setTimeout(() => el.classList.remove('is-on'), Math.min(12000, Math.max(3200, String(msg).length * 55)));
   };
 
   const showError = (box, msg) => {

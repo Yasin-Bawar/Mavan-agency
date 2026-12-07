@@ -317,21 +317,43 @@ You can join in 2 minutes: {join_link}`,
     };
 
     /* ---------- invites: automatic sending card ---------- */
-    function sendEstimate(c, queued) {
-      if (!queued) return '';
-      const startDay = c.started_on ? new Date(`${c.started_on}T12:00:00`) : new Date();
-      const day = new Date();
-      day.setHours(12, 0, 0, 0);
-      let left = queued - Math.max(0, ((state.inviteStats || {}).today_limit || 0) - ((state.inviteStats || {}).today_sent || 0));
-      let sendDays = 1;
+    /** How many sending days the list takes at the daily limit (with the warm-up, if on). */
+    function sendPlan(c, queued) {
+      const st = state.inviteStats || {};
+      const noon = (d) => {
+        const x = new Date(d);
+        x.setHours(12, 0, 0, 0);
+        return x;
+      };
+      const now = new Date();
+      const startDay = c.started_on ? new Date(`${c.started_on}T12:00:00`) : noon(now);
+      const day = noon(now);
+      let left = queued;
+      let days = 0;
+      let last = null;
       for (let i = 0; i < 400 && left > 0; i += 1) {
-        day.setDate(day.getDate() + 1);
+        if (i) day.setDate(day.getDate() + 1);
         if (c.weekdays_only && (day.getDay() === 0 || day.getDay() === 6)) continue;
-        const n = Math.round((day - startDay) / 864e5);
-        left -= c.warmup ? Math.min(c.daily_limit, 20 + 10 * Math.max(0, n)) : c.daily_limit;
-        sendDays += 1;
+        let cap = c.warmup ? Math.min(c.daily_limit, 20 + 10 * Math.max(0, Math.round((day - startDay) / 864e5))) : c.daily_limit;
+        if (!i) {
+          if (now.getHours() >= c.end_hour) continue;
+          cap = Math.max(0, cap - (st.today_sent || 0));
+          if (!cap) continue;
+        }
+        left -= cap;
+        days += 1;
+        last = new Date(day);
       }
-      return `Everyone waiting should have their invite by about <b>${esc(day.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}</b> (${sendDays} sending day${sendDays === 1 ? '' : 's'}).`;
+      return { days, last };
+    }
+    function planText(c, queued, html = true) {
+      if (!c || !queued) return '';
+      const { days, last } = sendPlan(c, queued);
+      const b = (x) => (html ? `<b>${x}</b>` : x);
+      const date = last ? last.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+      const rate = `up to ${c.daily_limit} a day${c.weekdays_only ? ' (Monday to Friday)' : ''}`;
+      const warm = c.warmup && c.daily_limit > 20 ? `, starting at 20 a day while the warm-up is on` : '';
+      return `${b(`${queued} waiting.`)} At ${rate}${warm}, that’s ${b(`${days} sending day${days === 1 ? '' : 's'}`)}: everyone has their invite by about ${b(esc(date))}.`;
     }
 
     function autoCard(ready, queued) {
@@ -367,7 +389,7 @@ You can join in 2 minutes: {join_link}`,
               ? `<button type="button" class="a-btn a-btn--ghost a-btn--sm" data-campaign-pause>${icon('i-x-circle')}Pause</button>`
               : `<button type="button" class="a-btn a-btn--accent" data-campaign-start ${queued ? '' : 'disabled'}>${icon('i-play')}${c.paused_reason && !done ? 'Start again' : 'Start sending'}</button>`}</div>
             ${status}
-            ${c.active || queued ? `<p class="offer-note">${queued} waiting. ${sendEstimate(c, queued)}</p>` : ''}
+            ${queued ? `<p class="offer-note invite-plan">${planText(c, queued)}</p>` : ''}
             <form class="auto-form" data-campaign novalidate>
               <div class="field"><label for="ac-limit">Most per day</label><input id="ac-limit" name="daily_limit" type="number" min="1" max="500" step="1" value="${esc(c.daily_limit)}" inputmode="numeric"></div>
               <div class="field"><label for="ac-start">From</label><select id="ac-start" name="start_hour">${Array.from({ length: 24 }, (_, h) => opt(h, c.start_hour, hourLabel(h))).join('')}</select></div>
@@ -1336,7 +1358,8 @@ ${autoCard(ready, queued)}
       busy(btn, false);
       await refresh();
       const skipped = good.length - added;
-      toast(`${added} added.${skipped || already ? ` ${skipped || already} already on the list.` : ''}${bad ? ` ${bad} row${bad === 1 ? '' : 's'} without a valid email skipped.` : ''}`);
+      const queued = state.invites.filter((i) => i.status === 'new').length;
+      toast(`${added} added.${skipped || already ? ` ${skipped || already} already on the list.` : ''}${bad ? ` ${bad} row${bad === 1 ? '' : 's'} without a valid email skipped.` : ''}${state.campaign && queued ? ` ${planText(state.campaign, queued, false)}` : ''}`);
     }
 
     async function previewInvite(forId) {
