@@ -616,7 +616,7 @@ You can join in 2 minutes: {join_link}`,
                 <div class="field"><label for="tpl-sender">Signed by</label><input id="tpl-sender" name="sender" maxlength="80" value="${esc(t.sender)}"></div>
                 <div class="field"><label for="tpl-subject">Subject</label><input id="tpl-subject" name="subject" maxlength="160" value="${esc(t.subject)}"></div>
                 <div class="field"><label for="tpl-body">Message</label><textarea id="tpl-body" name="body" rows="11" maxlength="4000">${esc(t.body)}</textarea>
-                  <small class="hint">Personalise with {first_name}, {handle}, {platform}, {niche}, {city}. Add a fallback for blanks like {first_name|there}. {join_link} is the sign-up link. Your postal address and an unsubscribe link are added at the bottom automatically.</small></div>
+                  <small class="hint">Personalise with {first_name}, {handle}, {platform}, {niche}, {city}. Add a fallback for blanks like {first_name|there}. {join_link} becomes www.mavan.app/partners. Your postal address and an unsubscribe link are added at the bottom automatically.</small></div>
                 <div class="form-actions"><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-preview>${icon('i-eye')}Preview</button><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-test-send>${icon('i-mail')}Send me a test</button><small class="hint" data-tpl-saved aria-live="polite"></small></div>
               </form>
             </section>
