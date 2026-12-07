@@ -7,6 +7,7 @@ export default async function handler(req, res) {
   const result = await handleInvites({
     method: req.method,
     authorization: req.headers.authorization,
+    notifySecret: req.headers['x-notify-secret'],
     body: req.body,
     env: process.env,
   });

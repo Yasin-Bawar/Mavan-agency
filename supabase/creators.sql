@@ -43,6 +43,8 @@
 -- =====================================================================
 
 create extension if not exists pg_net with schema extensions;
+-- Runs the daily invite sending (see "Automatic invite sending" below)
+create extension if not exists pg_cron;
 
 -- ---------- private settings (not reachable through the API) ----------
 create schema if not exists private;
@@ -57,6 +59,7 @@ revoke all on private.settings from public;
 insert into private.settings (key, value) values
   ('notify_url',    'https://mavan.app/api/notify'),
   ('admin_email',   'hello@mavan.app'),
+  ('invites_url',   'https://mavan.app/api/invites'),
   ('notify_secret', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
 on conflict (key) do nothing;
 
@@ -1275,6 +1278,14 @@ create table if not exists public.invites (
   updated_at  timestamptz not null default now()
 );
 create index if not exists invites_status on public.invites (status, created_at);
+-- Added later: delivery tracking for automatic sending
+alter table public.invites add column if not exists resend_id text not null default '';
+alter table public.invites add column if not exists claimed_at timestamptz;
+alter table public.invites add column if not exists complained_at timestamptz;
+alter table public.invites drop constraint if exists invites_status_check;
+alter table public.invites add constraint invites_status_check
+  check (status in ('new', 'sending', 'sent', 'failed', 'joined', 'unsubscribed', 'bounced'));
+create index if not exists invites_resend_id on public.invites (resend_id) where resend_id <> '';
 
 create table if not exists public.email_optouts (
   email      text primary key check (email = lower(email)),
@@ -1335,7 +1346,7 @@ begin
   where i.id = any (p_ids) and i.status in ('new', 'failed')
     and exists (select 1 from public.email_optouts o where o.email = i.email);
   return query
-  update public.invites i set status = 'sending', error = ''
+  update public.invites i set status = 'sending', error = '', claimed_at = now()
   where i.id in (
     select x.id from public.invites x
     where x.id = any (p_ids) and x.status in ('new', 'failed')
@@ -1366,7 +1377,8 @@ begin
     update public.invites
     set status = case when (r ->> 'ok')::boolean then 'sent' else 'failed' end,
         sent_at = case when (r ->> 'ok')::boolean then now() else sent_at end,
-        error = case when (r ->> 'ok')::boolean then '' else left(coalesce(r ->> 'error', 'Not sent'), 500) end
+        error = case when (r ->> 'ok')::boolean then '' else left(coalesce(r ->> 'error', 'Not sent'), 500) end,
+        resend_id = left(coalesce(r ->> 'resend_id', ''), 100)
     where id = (r ->> 'id')::uuid and status = 'sending';
     n := n + 1;
   end loop;
@@ -1396,6 +1408,259 @@ revoke all on function public.unsubscribe_invite(uuid) from public;
 grant execute on function public.claim_invites(uuid[], int) to authenticated;
 grant execute on function public.finish_invites(jsonb) to authenticated;
 grant execute on function public.unsubscribe_invite(uuid) to anon, authenticated;
+
+
+-- ---------- Automatic invite sending ----------
+-- The team presses Start once. Every 10 minutes pg_cron runs private.invite_tick(),
+-- which sends a few invites through the website (POST /api/invites, action 'deliver')
+-- so the day's limit is spread across business hours. A new sending domain warms up:
+-- 20 on day one, then 10 more each day up to the limit. Sending pauses itself when too
+-- many invites bounce or people mark them as spam.
+create table if not exists public.invite_campaign (
+  id             int primary key default 1 check (id = 1),
+  active         boolean not null default false,
+  daily_limit    int not null default 100 check (daily_limit between 1 and 500),
+  warmup         boolean not null default true,
+  start_hour     int not null default 9 check (start_hour between 0 and 23),
+  end_hour       int not null default 17 check (end_hour between 1 and 24),
+  weekdays_only  boolean not null default true,
+  timezone       text not null default 'America/Halifax',
+  template       jsonb not null default '{}'::jsonb,
+  started_on     date,
+  paused_reason  text not null default '' check (char_length(paused_reason) <= 300),
+  updated_at     timestamptz not null default now(),
+  check (end_hour > start_hour)
+);
+insert into public.invite_campaign (id) values (1) on conflict do nothing;
+
+create or replace function private.invite_campaign_before_update()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.id := 1;
+  new.updated_at := now();
+  if not exists (select 1 from pg_catalog.pg_timezone_names where name = new.timezone) then
+    new.timezone := old.timezone;
+  end if;
+  if jsonb_typeof(new.template) is distinct from 'object' then
+    new.template := '{}'::jsonb;
+  end if;
+  if new.active and not old.active then
+    new.paused_reason := '';
+    new.started_on := coalesce(new.started_on, (now() at time zone new.timezone)::date);
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists invite_campaign_before_update on public.invite_campaign;
+create trigger invite_campaign_before_update before update on public.invite_campaign
+  for each row execute function private.invite_campaign_before_update();
+
+alter table public.invite_campaign enable row level security;
+drop policy if exists "invite campaign: team reads" on public.invite_campaign;
+create policy "invite campaign: team reads" on public.invite_campaign for select to authenticated using (public.is_admin());
+drop policy if exists "invite campaign: team edits" on public.invite_campaign;
+create policy "invite campaign: team edits" on public.invite_campaign for update to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+revoke all on public.invite_campaign from anon;
+grant select, update on public.invite_campaign to authenticated;
+
+-- Today's limit, with the warm-up ramp
+create or replace function private.invite_day_limit(c public.invite_campaign, p_day date)
+returns int language sql stable set search_path = '' as $$
+  select case when c.warmup
+    then least(c.daily_limit, 20 + 10 * greatest(0, p_day - coalesce(c.started_on, p_day)))
+    else c.daily_limit end;
+$$;
+
+-- How sending is going (for the admin page)
+create or replace function public.invite_stats()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  c public.invite_campaign;
+  v_today date;
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can see this';
+  end if;
+  select * into c from public.invite_campaign where id = 1;
+  v_today := (now() at time zone c.timezone)::date;
+  return jsonb_build_object(
+    'today_limit', private.invite_day_limit(c, v_today),
+    'today_sent', (select count(*) from public.invites where claimed_at is not null and (claimed_at at time zone c.timezone)::date = v_today),
+    'week_sent', (select count(*) from public.invites where sent_at > now() - interval '7 days'),
+    'week_bounced', (select count(*) from public.invites where status = 'bounced' and sent_at > now() - interval '7 days'),
+    'week_complaints', (select count(*) from public.invites where complained_at > now() - interval '7 days'),
+    'local_now', to_char(now() at time zone c.timezone, 'YYYY-MM-DD"T"HH24:MI')
+  );
+end;
+$$;
+
+create or replace function private.invite_tick()
+returns int language plpgsql security definer set search_path = '' as $$
+declare
+  c        public.invite_campaign;
+  v_local  timestamp;
+  v_limit  int;
+  v_done   int;
+  v_sent   int;
+  v_bounce int;
+  v_spam   int;
+  v_slots  int;
+  v_batch  int;
+  v_rows   jsonb;
+  v_url    text := private.setting('invites_url');
+  v_secret text := private.setting('notify_secret');
+begin
+  select * into c from public.invite_campaign where id = 1 for update;
+  if not found or not c.active then
+    return 0;
+  end if;
+
+  -- A batch the website never answered for: don't guess, let the team check Resend
+  update public.invites set status = 'failed', error = 'The website didn’t confirm this one. Check Resend before sending again.'
+  where status = 'sending' and claimed_at < now() - interval '30 minutes';
+
+  -- Stop when invites bounce or get marked as spam (protects the domain's reputation)
+  select count(*) filter (where sent_at > now() - interval '7 days'),
+         count(*) filter (where status = 'bounced' and sent_at > now() - interval '7 days'),
+         count(*) filter (where complained_at > now() - interval '7 days')
+    into v_sent, v_bounce, v_spam
+  from public.invites;
+  if v_sent >= 20 and v_bounce * 100 > v_sent * 5 then
+    update public.invite_campaign set active = false,
+      paused_reason = format('Paused: %s of the last %s invites bounced (over 5%%). Clean the list (remove old or made-up emails), then start again.', v_bounce, v_sent);
+    return 0;
+  end if;
+  if v_spam >= 2 then
+    update public.invite_campaign set active = false,
+      paused_reason = format('Paused: %s people marked an invite as spam this week. Make the email more personal or check where the list came from, then start again.', v_spam);
+    return 0;
+  end if;
+
+  v_local := now() at time zone c.timezone;
+  if c.weekdays_only and extract(isodow from v_local) > 5 then
+    return 0;
+  end if;
+  if extract(hour from v_local) < c.start_hour or extract(hour from v_local) >= c.end_hour then
+    return 0;
+  end if;
+
+  v_limit := private.invite_day_limit(c, v_local::date);
+  select count(*) into v_done from public.invites
+  where claimed_at is not null and (claimed_at at time zone c.timezone)::date = v_local::date;
+  if v_done >= v_limit then
+    return 0;
+  end if;
+
+  -- Spread what's left of today's limit over the 10-minute slots left before end_hour
+  v_slots := greatest(1, ceil(extract(epoch from (date_trunc('day', v_local) + make_interval(hours => c.end_hour) - v_local)) / 600)::int);
+  v_batch := least(25, greatest(1, ceil((v_limit - v_done)::numeric / v_slots)::int));
+
+  -- People who joined or unsubscribed since they were added
+  update public.invites i set status = 'joined'
+  where i.status = 'new' and exists (select 1 from public.creators cr where lower(cr.email) = i.email);
+  update public.invites i set status = 'unsubscribed'
+  where i.status = 'new' and exists (select 1 from public.email_optouts o where o.email = i.email);
+
+  with picked as (
+    select id from public.invites where status = 'new' order by created_at limit v_batch for update skip locked
+  ), claimed as (
+    update public.invites i set status = 'sending', error = '', claimed_at = now()
+    from picked where i.id = picked.id
+    returning i.id, i.email, i.first_name, i.handle, i.platform, i.niche, i.city, i.source, i.token
+  )
+  select coalesce(jsonb_agg(to_jsonb(claimed)), '[]'::jsonb) into v_rows from claimed;
+
+  if jsonb_array_length(v_rows) = 0 then
+    if not exists (select 1 from public.invites where status = 'new') then
+      update public.invite_campaign set active = false, paused_reason = 'Done: everyone on the list has been sent an invite. Add more creators and press Start again.';
+    end if;
+    return 0;
+  end if;
+  if coalesce(v_url, '') = '' or coalesce(v_secret, '') = '' then
+    update public.invites set status = 'new', claimed_at = null where id in (select (x ->> 'id')::uuid from jsonb_array_elements(v_rows) x);
+    return 0;
+  end if;
+
+  perform net.http_post(
+    url     := v_url,
+    body    := jsonb_build_object('action', 'deliver', 'invites', v_rows, 'template', c.template),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-notify-secret', v_secret),
+    timeout_milliseconds := 25000
+  );
+  return jsonb_array_length(v_rows);
+end;
+$$;
+
+-- The website reports back after sending (it holds the same secret as the alerts)
+create or replace function public.record_invite_results(p_secret text, p_results jsonb)
+returns int language plpgsql security definer set search_path = '' as $$
+declare
+  r jsonb;
+  n int := 0;
+begin
+  if coalesce(p_secret, '') = '' or p_secret is distinct from private.setting('notify_secret') then
+    raise exception 'Not allowed';
+  end if;
+  if jsonb_typeof(p_results) <> 'array' then
+    return 0;
+  end if;
+  for r in select * from jsonb_array_elements(p_results) loop
+    if coalesce(r ->> 'id', '') !~ '^[0-9a-fA-F-]{36}$' then
+      continue;
+    end if;
+    update public.invites
+    set status = case when (r ->> 'ok')::boolean then 'sent'
+                      when coalesce((r ->> 'retry')::boolean, false) then 'new'  -- a hiccup: try again later
+                      else 'failed' end,
+        claimed_at = case when coalesce((r ->> 'retry')::boolean, false) and not coalesce((r ->> 'ok')::boolean, false) then null else claimed_at end,
+        sent_at = case when (r ->> 'ok')::boolean then now() else sent_at end,
+        error = case when (r ->> 'ok')::boolean then '' else left(coalesce(r ->> 'error', 'Not sent'), 500) end,
+        resend_id = left(coalesce(r ->> 'resend_id', ''), 100)
+    where id = (r ->> 'id')::uuid and status = 'sending';
+    n := n + 1;
+  end loop;
+  -- Resend refused the whole batch (e.g. domain not verified, daily quota): stop and say why
+  if n > 0 and not exists (select 1 from jsonb_array_elements(p_results) x where (x ->> 'ok')::boolean)
+     and coalesce(p_results -> 0 ->> 'stop', '') = 'true' then
+    update public.invite_campaign set active = false, paused_reason = left('Paused: ' || coalesce(p_results -> 0 ->> 'error', 'Resend refused the emails.'), 300);
+  end if;
+  return n;
+end;
+$$;
+
+-- Bounces and spam complaints, reported by Resend (POST /api/resend-webhook)
+create or replace function public.record_invite_event(p_secret text, p_resend_id text, p_event text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  v_email text;
+begin
+  if coalesce(p_secret, '') = '' or p_secret is distinct from private.setting('notify_secret') then
+    raise exception 'Not allowed';
+  end if;
+  select email into v_email from public.invites where resend_id = p_resend_id and p_resend_id <> '';
+  if v_email is null then
+    return false;
+  end if;
+  if p_event = 'email.bounced' then
+    update public.invites set status = 'bounced' where resend_id = p_resend_id and status <> 'unsubscribed';
+  elsif p_event = 'email.complained' then
+    insert into public.email_optouts (email) values (v_email) on conflict do nothing;
+    update public.invites set status = 'unsubscribed', complained_at = now() where email = v_email;
+  end if;
+  return true;
+end;
+$$;
+
+revoke all on function public.invite_stats() from public, anon;
+revoke all on function public.record_invite_results(text, jsonb) from public;
+revoke all on function public.record_invite_event(text, text, text) from public;
+grant execute on function public.invite_stats() to authenticated;
+grant execute on function public.record_invite_results(text, jsonb) to anon, authenticated;
+grant execute on function public.record_invite_event(text, text, text) to anon, authenticated;
+
+-- Every 10 minutes (it does nothing unless sending is switched on in the admin)
+select cron.schedule('mavan-invites', '*/10 * * * *', 'select private.invite_tick()');
 
 
 -- =====================================================================
@@ -1428,4 +1693,14 @@ grant execute on function public.unsubscribe_invite(uuid) to anon, authenticated
 -- 5. (Optional) Send team alerts to a different inbox:
 --
 --      update private.settings set value = 'you@example.com' where key = 'admin_email';
+--
+-- 6. Creator invites (admin > Invites). In Vercel, add NOTIFY_ADDRESS (your business
+--    postal address, required in every invite) and make sure NOTIFY_SECRET is set (step 2).
+--    Automatic sending uses pg_cron, which this file switches on. Check it's running with:
+--
+--      select jobname, schedule from cron.job;     -- shows mavan-invites, every 10 minutes
+--
+--    Bounces and spam reports: in Resend > Webhooks add https://mavan.app/api/resend-webhook
+--    with the events email.bounced and email.complained, and save its signing secret in
+--    Vercel as RESEND_WEBHOOK_SECRET.
 -- =====================================================================
