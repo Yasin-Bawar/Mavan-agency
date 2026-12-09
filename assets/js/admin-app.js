@@ -41,16 +41,20 @@
   // Keep in step with DEFAULT_TEMPLATE in lib/invites.js
   const INVITE_TEMPLATE = {
     sender: 'The Mavan team',
-    subject: 'An invite for {first_name|you}: paid brand deals with Mavan',
+    subject: '{first_name|Quick question}: paid brand deals for your content?',
     body: `Hi {first_name|there},
 
-I came across your {platform|} content and liked what you're making.
+I came across your {platform|} content and liked what you're making. I think the right brands would too.
 
-I'm reaching out from Mavan Creator Partnerships, based in Hamilton, Ontario, Canada. We connect creators with local and Canadian brands that want paid Reels, TikToks and Stories. We find the brand and write a clear brief for every video. You make the content and get paid.
+I'm reaching out from Mavan Creator Partnerships, based in Hamilton, Ontario, Canada. We bring you paid marketing campaigns from local and Canadian brands (Reels, TikToks and Stories), each with a clear brief. You make the content and get paid.
 
-Small creators are welcome, and you see every offer in your dashboard before you say yes.
+Here's the best part: you only pay us when a deal is closed. No deal, no payment. You see every offer before you say yes, and saying no costs you nothing.
 
-You can join in 2 minutes: {join_link}`,
+Small creators are welcome too.
+
+If that sounds good, you can join in 2 minutes: {join_link}
+
+Or just reply to this email with any questions. I read every reply.`,
   };
   // Same as freshenBody in lib/invites.js: older saved emails lose the fees/contracts lines
   const freshenBody = (body) =>
@@ -59,7 +63,26 @@ You can join in 2 minutes: {join_link}`,
       .replace('We find the brand, write a clear brief for every video and handle the agreement.', 'We find the brand and write a clear brief for every video.')
       .replace(/It[’']s free to join, with no fees or contracts\.\s*/g, '')
       .replace(/,?\s*with no fees or contracts/gi, '');
-  const freshen = (t) => ({ ...t, body: freshenBody(t.body) });
+  // Earlier default emails: an unedited one gets the current default (same as lib/invites.js)
+  const OLD_SUBJECTS = ['An invite for {first_name|you}: paid brand deals with Mavan'];
+  const OLD_BODIES = [`Hi {first_name|there},
+
+I came across your {platform|} content and liked what you're making.
+
+I'm reaching out from Mavan Creator Partnerships, based in Hamilton, Ontario, Canada. We connect creators with local and Canadian brands that want paid Reels, TikToks and Stories. We find the brand and write a clear brief for every video. You make the content and get paid.
+
+Small creators are welcome, and you see every offer in your dashboard before you say yes.
+
+You can join in 2 minutes: {join_link}`];
+  const same = (a, b) => String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
+  const freshen = (t) => {
+    const body = freshenBody(t.body);
+    return {
+      ...t,
+      subject: OLD_SUBJECTS.some((x) => same(x, t.subject)) ? INVITE_TEMPLATE.subject : t.subject,
+      body: OLD_BODIES.some((x) => same(x, body)) ? INVITE_TEMPLATE.body : body,
+    };
+  };
   const TPL_KEY = 'mavan.inviteTemplate';
   const loadTpl = () => {
     try {
