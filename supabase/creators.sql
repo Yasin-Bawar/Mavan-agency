@@ -57,11 +57,15 @@ create table if not exists private.settings (
 revoke all on private.settings from public;
 
 insert into private.settings (key, value) values
-  ('notify_url',    'https://mavan.app/api/notify'),
+  ('notify_url',    'https://www.mavan.app/api/notify'),
   ('admin_email',   'hello@mavan.app'),
-  ('invites_url',   'https://mavan.app/api/invites'),
+  ('invites_url',   'https://www.mavan.app/api/invites'),
   ('notify_secret', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
 on conflict (key) do nothing;
+-- mavan.app redirects to www.mavan.app, and the database's web requests don't follow
+-- redirects, so point older settings at www directly
+update private.settings set value = replace(value, 'https://mavan.app/', 'https://www.mavan.app/')
+where key in ('notify_url', 'invites_url') and value like 'https://mavan.app/%';
 
 create or replace function private.setting(p_key text)
 returns text language sql stable security definer set search_path = '' as $$
@@ -1282,6 +1286,7 @@ create index if not exists invites_status on public.invites (status, created_at)
 alter table public.invites add column if not exists resend_id text not null default '';
 alter table public.invites add column if not exists claimed_at timestamptz;
 alter table public.invites add column if not exists complained_at timestamptz;
+alter table public.invites add column if not exists request_id bigint;  -- the database's web request that carried it
 alter table public.invites drop constraint if exists invites_status_check;
 alter table public.invites add constraint invites_status_check
   check (status in ('new', 'sending', 'sent', 'failed', 'joined', 'unsubscribed', 'bounced'));
@@ -1432,6 +1437,17 @@ create table if not exists public.invite_campaign (
   check (end_hour > start_hour)
 );
 insert into public.invite_campaign (id) values (1) on conflict do nothing;
+-- Dec 2026: invites no longer mention fees, contracts or agreements (the team covers
+-- terms in person), and say Mavan is based in Hamilton, Ontario
+update public.invite_campaign
+set template = jsonb_set(template, '{body}', to_jsonb(
+  regexp_replace(regexp_replace(
+    replace(replace(template ->> 'body',
+      'I''m reaching out from Mavan Creator Partnerships. We connect', 'I''m reaching out from Mavan Creator Partnerships, based in Hamilton, Ontario, Canada. We connect'),
+      'We find the brand, write a clear brief for every video and handle the agreement.', 'We find the brand and write a clear brief for every video.'),
+    'It[’'']s free to join, with no fees or contracts\.\s*', '', 'g'),
+    ',?\s*with no fees or contracts', '', 'gi')))
+where id = 1 and template ? 'body';
 
 create or replace function private.invite_campaign_before_update()
 returns trigger language plpgsql set search_path = '' as $$
@@ -1495,6 +1511,57 @@ begin
 end;
 $$;
 
+-- When the website doesn't report back, the answer to the database's request says why.
+-- A redirect means the address moved (e.g. to www): follow it and send those again.
+-- Anything else: mark them failed with the website's answer. A request the website never
+-- received can't have sent anything, so it's safe to put back in the queue.
+create or replace function private.check_invite_requests()
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  r record;
+  v_loc text;
+begin
+  for r in
+    select distinct i.request_id, res.status_code, res.headers, res.content, res.error_msg, res.timed_out
+    from public.invites i
+    join net._http_response res on res.id = i.request_id
+    where i.status = 'sending' and i.request_id is not null
+  loop
+    if r.status_code between 300 and 399 then
+      v_loc := coalesce(r.headers ->> 'location', r.headers ->> 'Location', '');
+      if v_loc ~ '^https://[a-z0-9.-]+/api/invites$' then
+        update private.settings set value = v_loc where key = 'invites_url';
+        update private.settings set value = regexp_replace(v_loc, '/api/invites$', '/api/notify')
+        where key = 'notify_url' and value like '%/api/notify';
+      end if;
+      update public.invites set status = 'new', claimed_at = null, request_id = null
+      where request_id = r.request_id and status = 'sending';
+    elsif r.status_code is null or r.status_code >= 400 then
+      update public.invites
+      set status = case when r.status_code in (401, 403, 404) or r.error_msg is not null then 'new' else 'failed' end,
+          claimed_at = case when r.status_code in (401, 403, 404) or r.error_msg is not null then null else claimed_at end,
+          error = left(case
+            when r.status_code = 401 then 'Not sent: the website refused the database (NOTIFY_SECRET in Vercel must match the database''s notify_secret).'
+            when r.status_code is null then 'Not sent: couldn’t reach the website (' || coalesce(r.error_msg, 'no answer') || ').'
+            else 'The website answered ' || r.status_code || ': ' || coalesce(r.content, '') || ' Check Resend before sending again.'
+          end, 500),
+          request_id = null
+      where request_id = r.request_id and status = 'sending';
+      -- A setup problem affects every batch: stop and say why
+      if r.status_code in (401, 403, 404) or r.status_code is null then
+        update public.invite_campaign set active = false,
+          paused_reason = left('Paused: ' || case
+            when r.status_code = 401 then 'the website refused the database. Make NOTIFY_SECRET in Vercel match notify_secret in Supabase (select value from private.settings where key = ''notify_secret''), redeploy, then press Start again.'
+            when r.status_code is null then 'the database couldn’t reach the website (' || coalesce(r.error_msg, 'no answer') || '). Press Start again to retry.'
+            else 'the website answered ' || r.status_code || ' at ' || private.setting('invites_url') || '. Check the address, then press Start again.'
+          end, 300)
+        where active;
+      end if;
+    end if;
+  end loop;
+end;
+$$;
+
 create or replace function private.invite_tick()
 returns int language plpgsql security definer set search_path = '' as $$
 declare
@@ -1509,6 +1576,7 @@ declare
   v_batch  int;
   v_rows   jsonb;
   v_url    text := private.setting('invites_url');
+  v_req    bigint;
   v_secret text := private.setting('notify_secret');
 begin
   select * into c from public.invite_campaign where id = 1 for update;
@@ -1516,7 +1584,12 @@ begin
     return 0;
   end if;
 
-  -- A batch the website never answered for: don't guess, let the team check Resend
+  -- Batches the website didn't report back on: look at how it answered the request
+  perform private.check_invite_requests();
+  if not (select active from public.invite_campaign where id = 1) then
+    return 0;  -- that check paused sending
+  end if;
+  -- Still no answer after 30 minutes: don't guess, let the team check Resend
   update public.invites set status = 'failed', error = 'The website didn’t confirm this one. Check Resend before sending again.'
   where status = 'sending' and claimed_at < now() - interval '30 minutes';
 
@@ -1577,17 +1650,19 @@ begin
     end if;
     return 0;
   end if;
+  v_url := private.setting('invites_url');  -- the check above may have corrected it
   if coalesce(v_url, '') = '' or coalesce(v_secret, '') = '' then
     update public.invites set status = 'new', claimed_at = null where id in (select (x ->> 'id')::uuid from jsonb_array_elements(v_rows) x);
     return 0;
   end if;
 
-  perform net.http_post(
+  v_req := net.http_post(
     url     := v_url,
     body    := jsonb_build_object('action', 'deliver', 'invites', v_rows, 'template', c.template),
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-notify-secret', v_secret),
     timeout_milliseconds := 25000
   );
+  update public.invites set request_id = v_req where id in (select (x ->> 'id')::uuid from jsonb_array_elements(v_rows) x);
   return jsonb_array_length(v_rows);
 end;
 $$;
@@ -1700,7 +1775,7 @@ select cron.schedule('mavan-invites', '*/10 * * * *', 'select private.invite_tic
 --
 --      select jobname, schedule from cron.job;     -- shows mavan-invites, every 10 minutes
 --
---    Bounces and spam reports: in Resend > Webhooks add https://mavan.app/api/resend-webhook
+--    Bounces and spam reports: in Resend > Webhooks add https://www.mavan.app/api/resend-webhook
 --    with the events email.bounced and email.complained, and save its signing secret in
 --    Vercel as RESEND_WEBHOOK_SECRET.
 -- =====================================================================

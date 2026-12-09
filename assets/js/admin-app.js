@@ -46,17 +46,25 @@
 
 I came across your {platform|} content and liked what you're making.
 
-I'm reaching out from Mavan Creator Partnerships. We connect creators with local and Canadian brands that want paid Reels, TikToks and Stories. We find the brand, write a clear brief for every video and handle the agreement. You make the content and get paid.
+I'm reaching out from Mavan Creator Partnerships, based in Hamilton, Ontario, Canada. We connect creators with local and Canadian brands that want paid Reels, TikToks and Stories. We find the brand and write a clear brief for every video. You make the content and get paid.
 
-It's free to join, with no fees or contracts. Small creators are welcome, and you see every offer in your dashboard before you say yes.
+Small creators are welcome, and you see every offer in your dashboard before you say yes.
 
 You can join in 2 minutes: {join_link}`,
   };
+  // Same as freshenBody in lib/invites.js: older saved emails lose the fees/contracts lines
+  const freshenBody = (body) =>
+    String(body ?? '')
+      .replace("I'm reaching out from Mavan Creator Partnerships. We connect", "I'm reaching out from Mavan Creator Partnerships, based in Hamilton, Ontario, Canada. We connect")
+      .replace('We find the brand, write a clear brief for every video and handle the agreement.', 'We find the brand and write a clear brief for every video.')
+      .replace(/It[’']s free to join, with no fees or contracts\.\s*/g, '')
+      .replace(/,?\s*with no fees or contracts/gi, '');
+  const freshen = (t) => ({ ...t, body: freshenBody(t.body) });
   const TPL_KEY = 'mavan.inviteTemplate';
   const loadTpl = () => {
     try {
       const t = JSON.parse(localStorage.getItem(TPL_KEY) || 'null');
-      return t && t.body ? { ...INVITE_TEMPLATE, ...t } : { ...INVITE_TEMPLATE };
+      return t && t.body ? freshen({ ...INVITE_TEMPLATE, ...t }) : { ...INVITE_TEMPLATE };
     } catch {
       return { ...INVITE_TEMPLATE };
     }
@@ -272,7 +280,7 @@ You can join in 2 minutes: {join_link}`,
         state.campaign = camp.error ? null : camp.data;
         state.inviteStats = stats.error ? null : stats.data;
         // The saved email lives with the campaign, so it's the same on every computer
-        if (state.campaign && state.campaign.template && state.campaign.template.body && !state.tplEdited) state.tpl = { ...INVITE_TEMPLATE, ...state.campaign.template };
+        if (state.campaign && state.campaign.template && state.campaign.template.body && !state.tplEdited) state.tpl = freshen({ ...INVITE_TEMPLATE, ...state.campaign.template });
       }
     }
     try {
@@ -1479,7 +1487,7 @@ ${autoCard(ready, queued)}
         return;
       }
       if (t('[data-retry-failed]')) {
-        const { error } = await sb.from('invites').update({ status: 'new', error: '' }).eq('status', 'failed');
+        const { error } = await sb.from('invites').update({ status: 'new', error: '', claimed_at: null, request_id: null }).eq('status', 'failed');
         if (error) return toast(friendly(error), true);
         toast('Failed invites are back in the queue.');
         return refresh();
