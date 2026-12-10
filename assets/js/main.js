@@ -12,6 +12,7 @@
   const isRtl = root.dir === 'rtl';
   const locale = isFa ? 'fa-AF' : 'en-US';
   const base = root.dataset.base || '';
+  const scriptSrc = (document.currentScript && document.currentScript.src) || '';
   const icon = (id) => `<svg class="i" aria-hidden="true"><use href="#${id}"/></svg>`;
   const photo = (name, cls, w, h) =>
     `<img class="${cls}" src="${base}assets/img/photos/${name}.jpg" alt="" width="${w}" height="${h}" loading="lazy" decoding="async">`;
@@ -1193,8 +1194,8 @@
      ------------------------------------------------------------------ */
   /* ------------------------------------------------------------------
      Live quote builder in the contact form (markup from tools/quote.mjs)
-     Adds up the picked size and features as they change. Monthly: the highest
-     hosting plan counts once ('plan'), apps and add-ons add on top ('add').
+     Adds up the picked size and features as they change. Monthly: the care plan
+     (once a website size is picked) plus apps and marketing.
      ------------------------------------------------------------------ */
   const quote = $('[data-quote]');
   if (quote) {
@@ -1233,10 +1234,11 @@
     };
 
     const update = (animate = true) => {
-      const picked = $$('input:checked', quote);
+      // The care plan comes with a website, so it only counts once a website size is picked
+      const hasSite = $$('input[data-size]:checked', quote).some((el) => Number(el.dataset.price) > 0);
+      const picked = $$('input:checked', quote).filter((el) => hasSite || el.dataset.kind !== 'care');
       let once = 0;
-      let plan = 0;
-      let add = 0;
+      let monthly = 0;
       let from = false;
       const now = new Set();
       linesEl.replaceChildren(
@@ -1244,8 +1246,7 @@
           const price = Number(el.dataset.price) || 0;
           const mo = Number(el.dataset.mo) || 0;
           once += price;
-          if (el.dataset.kind === 'add') add += mo;
-          else plan = Math.max(plan, mo);
+          monthly += mo;
           if (el.hasAttribute('data-from')) from = true;
           const li = document.createElement('li');
           const cost = document.createElement('span');
@@ -1257,7 +1258,6 @@
         }),
       );
       before = now;
-      const monthly = plan + add;
       fromEl.hidden = !from;
       if (animate) countTo(once);
       else {
@@ -1277,11 +1277,11 @@
         out.value = '';
         return;
       }
-      monthlyEl.textContent = monthly ? `+ ${fmt(monthly)}/mo hosting & care · cancel any time` : 'No monthly fee';
+      monthlyEl.textContent = monthly ? `+ ${fmt(monthly)}/mo · no contract, cancel with 30 days' notice` : 'No monthly fee';
       if (!once) payEl.textContent = "We'll recommend the right size on a free call.";
-      else if (once < 300) payEl.textContent = 'Paid once when we start. Fixed price, confirmed on a free call.';
-      else if (once < 499) payEl.textContent = `Pay ${fmt(once / 2)} to start and ${fmt(once / 2)} at launch.`;
-      else payEl.textContent = `Pay 50% now and 50% at launch, or $0 down at about ${fmt(Math.ceil(once / 12))}/mo for 12 months.`;
+      else if (once < 300) payEl.textContent = 'Paid upfront. Fixed price, confirmed on a free call.';
+      else if (once < 500) payEl.textContent = `Pay ${fmt(once / 2)} to start and ${fmt(once / 2)} at launch.`;
+      else payEl.textContent = `Pay 50% to start and 50% at launch, or $0 down at about ${fmt(Math.ceil(once / 12))}/mo for 12 months.`;
       out.value = once || monthly ? `${from ? 'from ' : ''}${fmt(once)} one-time + ${fmt(monthly)}/mo` : '';
     };
 
@@ -1485,4 +1485,33 @@
 
   // Initial paint for scroll-driven effects
   runScroll();
+
+  // Live support chat (assets/js/chat.js): loaded when the browser is idle, or straight away
+  // when someone clicks a "Chat with us" button or opens a #chat link
+  if (scriptSrc) {
+    let chatLoaded = false;
+    const loadChat = () => {
+      if (chatLoaded) return;
+      chatLoaded = true;
+      const css = document.createElement('link');
+      css.rel = 'stylesheet';
+      css.href = new URL('../css/chat.css', scriptSrc).href;
+      document.head.append(css);
+      const js = document.createElement('script');
+      js.src = new URL('chat.js', scriptSrc).href;
+      js.defer = true;
+      document.head.append(js);
+    };
+    const early = (e) => {
+      const t = e.target.closest && e.target.closest('[data-open-chat]');
+      if (!t || window.__mavanChat) return; // once chat.js runs, it handles these buttons itself
+      e.preventDefault();
+      window.__mavanChatOpen = true;
+      loadChat();
+    };
+    document.addEventListener('click', early);
+    if (location.hash === '#chat') loadChat();
+    else if ('requestIdleCallback' in window) requestIdleCallback(loadChat, { timeout: 4000 });
+    else setTimeout(loadChat, 2500);
+  }
 })();

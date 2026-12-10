@@ -1738,6 +1738,45 @@ html.js .t-card--craft.is-in .craft-tick { animation: tick-in 0.6s var(--ease) b
 .care p b { color: var(--ink); font-weight: 600; }
 .care-ico { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: #fff; border: 1px solid var(--line); font-size: 18px; }
 
+/* Full price list (tools/prices.mjs) on /websites/ and /afg/ */
+.pl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: clamp(40px, 5vw, 64px); align-items: start; }
+.pl-grid--3 { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 16px; }
+.pl-card { padding: clamp(22px, 2.6vw, 32px); border-radius: var(--radius-l); background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow-s); min-width: 0; }
+.pl-card h3 { font-family: var(--font-display); font-size: clamp(20px, 1.8vw, 24px); font-weight: 500; letter-spacing: -0.02em; }
+.pl-sub { margin-top: 6px; font-size: 14px; color: var(--muted); }
+.pl-list { margin-top: 14px; }
+.pl-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 13px 0; border-top: 1px solid var(--line); }
+.pl-list li:first-child { border-top: 0; }
+.pl-name { min-width: 0; }
+.pl-name b { display: block; font-size: 15px; font-weight: 600; }
+.pl-name b a { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.pl-name b a:hover { color: var(--accent-ink); text-decoration-color: currentColor; }
+.pl-name small { display: block; margin-top: 2px; font-size: 13.5px; color: var(--muted); }
+.pl-price { flex-shrink: 0; text-align: end; }
+.pl-price b { display: block; font-family: var(--font-display); font-size: 17px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+.pl-price small { display: block; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.pl-heading { margin-top: clamp(48px, 6vw, 80px); text-align: center; font-family: var(--font-display); font-size: clamp(26px, 2.6vw, 34px); font-weight: 500; letter-spacing: -0.03em; }
+.pl-heading small { display: block; margin-top: 6px; font-family: var(--font-body); font-size: 15px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.pl-heading + .pricing-grid { margin-top: 24px; }
+.pricing--full .plan-desc { min-height: 0; }
+.pl-pay { margin-top: 16px; padding: clamp(22px, 2.6vw, 32px); border-radius: var(--radius-l); background: var(--bg-soft); border: 1px solid var(--line); }
+.pl-pay h3 { font-family: var(--font-display); font-size: clamp(20px, 1.8vw, 24px); font-weight: 500; letter-spacing: -0.02em; }
+.pl-pay ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin-top: 16px; }
+.pl-pay b { display: block; font-size: 15px; font-weight: 600; }
+.pl-pay span { display: block; margin-top: 4px; font-size: 14px; color: var(--muted); }
+.pl-note { margin-top: 22px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 18px; font-size: 14px; color: var(--muted); text-align: center; }
+.pl-also { margin-top: 16px; font-size: 15px; color: var(--muted); text-align: center; }
+.pl-also b { color: var(--ink); font-weight: 600; }
+.pl-also span { color: var(--ink); font-weight: 600; white-space: nowrap; }
+@media (max-width: 900px) {
+  .pl-grid, .pl-grid--3 { grid-template-columns: 1fr; max-width: 620px; margin-inline: auto; }
+  .pl-pay ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .pl-pay ul { grid-template-columns: 1fr; }
+  .pl-list li { gap: 12px; }
+}
+
 /* ==========================================================================
    08 — FAQ
    ========================================================================== */
@@ -2198,3 +2237,4 @@ input:checked + .q-card .q-price b { color: var(--q-ink); }
 @media (prefers-reduced-motion: reduce) {
   .q-card:hover { transform: none; }
 }
+button.contact-mail { background-color: transparent; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: start; }

@@ -30,6 +30,14 @@
     payouts: ['Payouts', 'Approved work to pay, and what you’ve paid.'],
     posts: ['Opportunities', 'Open briefs and updates every creator sees.'],
     invites: ['Invites', 'Import your list and Mavan emails each creator a personal invite, a few at a time, every working day.'],
+    chat: ['Chat', 'Live chats from the website. New messages show up here straight away.'],
+  };
+  const CHAT_TOPICS = { websites: 'Websites & software', brand: 'Brand', creator: 'Creator', other: 'Other' };
+  // Same rule as private.chat_waiting in creators.sql: the visitor wrote after our last reply and after we last looked
+  const chatWaiting = (c) => {
+    if (c.status !== 'open' || !c.last_visitor_at) return false;
+    const v = Date.parse(c.last_visitor_at);
+    return v > Math.max(c.last_team_at ? Date.parse(c.last_team_at) : 0, c.team_seen_at ? Date.parse(c.team_seen_at) : 0);
   };
   const INVITE_STATUS = { new: ['Not sent', ''], sending: ['Sending', 'warn'], sent: ['Sent', 'info'], failed: ['Failed', 'bad'], bounced: ['Bounced', 'bad'], joined: ['Joined', 'ok'], unsubscribed: ['Unsubscribed', 'bad'] };
   const ZONES = [
@@ -283,7 +291,20 @@ You can join in 2 minutes: {join_link}`];
     const state = {
       creators: [], notes: [], brands: [], jobs: [], matches: [], deals: [], items: [], subs: [], msgs: [], posts: [], interests: [], invites: [],
       q: '', filter: 'all', matchInfo: {}, inviteFilter: 'all', tpl: loadTpl(), inviteBusy: false, campaign: null, inviteStats: null,
+      chats: [], chatMsgs: [], chatMissing: false, alarmKey: '',
     };
+
+    // Live chat (needs the latest creators.sql; the rest of the admin works without it)
+    async function loadChats() {
+      const [c, m] = await Promise.all([
+        sb.from('chats').select('*').order('updated_at', { ascending: false }).limit(200),
+        sb.from('chat_messages').select('*').order('id', { ascending: true }).limit(3000),
+      ]);
+      state.chatMissing = !!(c.error || m.error);
+      state.chats = c.data || [];
+      state.chatMsgs = m.data || [];
+    }
+    let chatLive = false; // real-time connection to the chat tables
 
     async function load() {
       const q = (t, order = 'created_at', asc = false) => sb.from(t).select('*').order(order, { ascending: asc });
@@ -297,6 +318,7 @@ You can join in 2 minutes: {join_link}`];
       if (err) throw err.error;
       [state.creators, state.notes, state.brands, state.jobs, state.matches, state.deals, state.items, state.subs, state.msgs, state.posts, state.interests, state.invites] = res.map((r) => r.data || []);
       state.invitesMissing = !!res[11].missing;
+      await loadChats();
       // Automatic sending (needs the latest creators.sql too)
       if (!state.invitesMissing) {
         const [camp, stats] = await Promise.all([sb.from('invite_campaign').select('*').eq('id', 1).maybeSingle(), sb.rpc('invite_stats')]);
@@ -445,7 +467,71 @@ You can join in 2 minutes: {join_link}`];
     /* =====================================================================
        Views
        ===================================================================== */
+    function chatView() {
+      if (state.chatMissing) {
+        return `<section class="card">${empty('i-chat', 'Live chat isn’t switched on yet', 'Run the latest supabase/creators.sql in Supabase, then reload this page.')}</section>`;
+      }
+      const id = route.arg;
+      const list = [...state.chats].sort((a, b) => (chatWaiting(b) - chatWaiting(a)) || (Date.parse(b.updated_at) - Date.parse(a.updated_at)));
+      const c = state.chats.find((x) => x.id === id);
+      const items = list.length
+        ? list.map((x) => `<a class="chat-row${x.id === id ? ' is-current' : ''}${chatWaiting(x) ? ' is-waiting' : ''}${x.status === 'closed' ? ' is-closed' : ''}" href="#chat/${esc(x.id)}">
+              <span class="app-ava">${esc(initials(x.name, x.email))}</span>
+              <span class="chat-row-txt"><b>${esc(x.name || x.email || 'Visitor')}</b><small>${esc(x.last_message || '')}</small></span>
+              <span class="chat-row-meta"><small>${esc(ago(x.updated_at))}</small>${chatWaiting(x) ? '<i class="chat-new">New</i>' : `<i class="chat-topic">${esc(CHAT_TOPICS[x.topic] || 'Other')}</i>`}</span>
+            </a>`).join('')
+        : `<p class="thread-empty">No chats yet. They appear here as soon as someone writes in the chat bubble on the website.</p>`;
+      let thread;
+      if (c) {
+        const msgs = state.chatMsgs.filter((m) => m.chat_id === c.id);
+        thread = `<section class="card chat-thread">
+            <div class="chat-thread-head">
+              <div class="who"><span class="app-ava">${esc(initials(c.name, c.email))}</span><div><b>${esc(c.name || 'Visitor')}</b><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></div></div>
+              <div class="chat-actions">
+                <a class="a-btn a-btn--ghost a-btn--sm" href="mailto:${esc(c.email)}">${icon('i-mail')}Email</a>
+                <button type="button" class="a-btn a-btn--ghost a-btn--sm" data-chat-status="${esc(c.id)}">${c.status === 'open' ? `${icon('i-check')}Close` : `${icon('i-repeat')}Reopen`}</button>
+                <button type="button" class="a-btn a-btn--ghost a-btn--sm" data-chat-delete="${esc(c.id)}">${icon('i-x-circle')}Delete</button>
+              </div>
+            </div>
+            <p class="chat-meta">${esc(CHAT_TOPICS[c.topic] || 'Other')} · ${c.lang === 'fa' ? 'Dari page · ' : ''}${esc(c.page || '')} · started ${esc(ago(c.created_at))}${c.status === 'closed' ? ' · <b>Closed</b>' : ''}</p>
+            <div class="thread-list chat-list" data-chat-scroll>${msgs.map((m) => `<div class="msg ${m.from_team ? 'msg--me' : 'msg--team'}"><div class="msg-bubble" dir="auto">${lines(m.body)}</div><small>${m.from_team ? 'Mavan' : esc(c.name || 'Visitor')} · ${esc(ago(m.created_at))}</small></div>`).join('')}</div>
+            <form class="thread-form" data-chat-reply="${esc(c.id)}" novalidate>
+              <label class="sr-only" for="chat-reply">Reply</label>
+              <textarea id="chat-reply" name="body" maxlength="2000" rows="2" dir="auto" placeholder="Reply to ${esc((c.name || 'them').split(' ')[0])}… (Enter sends, Shift+Enter for a new line)" required></textarea>
+              <button class="a-btn a-btn--dark a-btn--sm" type="submit">Send</button>
+            </form>
+            <p class="offer-note">They see your reply in the chat straight away. If they’ve left the page, it’s emailed to them.</p>
+          </section>`;
+      } else {
+        thread = `<section class="card chat-thread chat-thread--empty">${empty('i-chat', list.length ? 'Pick a chat' : 'Waiting for the first chat', list.length ? 'Choose a conversation on the left to read it and reply.' : 'The orange chat bubble is on every page of the website.')}</section>`;
+      }
+      return `
+        <div class="chat-admin">
+          <section class="card chat-side">
+            <div class="card-head"><h2>Conversations</h2><span class="chat-live" data-chat-live>${icon('i-zap')}Live</span></div>
+            <div class="chat-rows">${items}</div>
+          </section>
+          ${thread}
+        </div>
+        <section class="card chat-alarm">
+          <div class="card-head"><h2>${icon('i-bell')}Alarm on your computer</h2></div>
+          <p class="offer-note">A small Windows app that rings loudly the moment someone writes in the chat, even when this page is closed. It starts by itself when the computer starts.</p>
+          <ol class="chat-steps">
+            <li>Install Python from <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a>. On the first screen, tick <b>Add python.exe to PATH</b>.</li>
+            <li><a href="${M.base}assets/downloads/mavan-chat-alarm.py" download>Download the alarm app</a> and save it somewhere it can stay, for example your Documents folder.</li>
+            <li>Double-click it, or open Command Prompt in that folder and run <code>python mavan-chat-alarm.py --install</code>. Paste your alarm key when it asks.</li>
+          </ol>
+          <div class="chat-key">
+            ${state.alarmKey
+              ? `<code data-key>${esc(state.alarmKey)}</code><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-copy-key>Copy</button>`
+              : `<button type="button" class="a-btn a-btn--dark a-btn--sm" data-alarm-key>${icon('i-lock')}Show my alarm key</button>`}
+          </div>
+          <p class="offer-note">Keep the key private: it only lets the app see that a chat is waiting (name, topic and the first line), nothing else.</p>
+        </section>`;
+    }
+
     const views = {
+      chat: () => chatView(),
       overview() {
         const pend = pendingSubs();
         const pay = readyToPay();
@@ -1054,10 +1140,12 @@ ${autoCard(ready, queued)}
       set('creators', state.creators.filter((c) => c.status === 'pending').length);
       set('review', pendingSubs().length);
       set('payouts', readyToPay().length);
+      set('chat', state.chats.filter(chatWaiting).length);
       set('deals', state.deals.filter((d) => (state.msgs.filter((m) => m.deal_id === d.id).slice(-1)[0] || {}).from_team === false).length);
       document.title = `${title} | Mavan admin`;
       const form = $('#job-form');
       if (form) updateMargin(form);
+      if (route.view === 'chat') afterChatRender();
       hydrateMedia(sb, $('#view')).catch(() => {});
     }
     const go = () => {
@@ -1071,6 +1159,138 @@ ${autoCard(ready, queued)}
       window.scrollTo({ top: 0 });
     });
     go();
+    /* ---------- live chat: real-time updates ---------- */
+    function setChatCount() {
+      const n = state.chats.filter(chatWaiting).length;
+      $$('[data-count="chat"]').forEach((el) => {
+        el.textContent = n;
+        el.hidden = !n;
+      });
+    }
+    // Re-draw the chat page without losing what's being typed
+    function rerenderChat() {
+      setChatCount();
+      if (route.view !== 'chat') return;
+      const ta = $('#chat-reply');
+      const draft = ta ? ta.value : '';
+      const focused = ta && document.activeElement === ta;
+      const sameChat = ta && ta.closest('[data-chat-reply]').dataset.chatReply === route.arg;
+      const y = window.scrollY;
+      render();
+      window.scrollTo({ top: y });
+      const ta2 = $('#chat-reply');
+      if (ta2 && sameChat) {
+        ta2.value = draft;
+        if (focused) ta2.focus();
+      }
+    }
+    function afterChatRender() {
+      const sc = $('[data-chat-scroll]');
+      if (sc) sc.scrollTop = sc.scrollHeight;
+      const live = $('[data-chat-live]');
+      if (live) live.classList.toggle('is-off', !chatLive);
+      // Opening a chat marks it as seen, which also stops the alarm app
+      const c = state.chats.find((x) => x.id === route.arg);
+      if (c && chatWaiting(c) && !document.hidden) {
+        c.team_seen_at = new Date().toISOString();
+        setChatCount();
+        sb.from('chats').update({ team_seen_at: c.team_seen_at }).eq('id', c.id).then(() => {});
+      }
+    }
+    let audio;
+    const ding = () => {
+      try {
+        audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+        if (audio.state === 'suspended') audio.resume();
+        [0, 0.18].forEach((t, i) => {
+          const o = audio.createOscillator();
+          const g = audio.createGain();
+          o.frequency.value = i ? 1046 : 784;
+          g.gain.setValueAtTime(0.0001, audio.currentTime + t);
+          g.gain.exponentialRampToValueAtTime(0.25, audio.currentTime + t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + t + 0.3);
+          o.connect(g).connect(audio.destination);
+          o.start(audio.currentTime + t);
+          o.stop(audio.currentTime + t + 0.32);
+        });
+      } catch {
+        /* no sound available */
+      }
+    };
+    let flashTimer = 0;
+    const flash = (text) => {
+      if (!document.hidden) return;
+      clearInterval(flashTimer);
+      const original = document.title;
+      let on = false;
+      flashTimer = setInterval(() => {
+        on = !on;
+        document.title = on ? text : original;
+      }, 1000);
+      const stop = () => {
+        if (document.hidden) return;
+        clearInterval(flashTimer);
+        document.title = original;
+        document.removeEventListener('visibilitychange', stop);
+        if (route.view === 'chat') afterChatRender();
+      };
+      document.addEventListener('visibilitychange', stop);
+    };
+    const visitorWrote = (m) => {
+      const c = state.chats.find((x) => x.id === m.chat_id);
+      const name = (c && c.name) || 'a visitor';
+      ding();
+      flash(`New chat: ${name}`);
+      if (!(route.view === 'chat' && route.arg === m.chat_id)) toast(`New chat message from ${name}.`);
+    };
+    if (!state.chatMissing && sb.channel) {
+      sb.channel('mavan-chat')
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, ({ new: m }) => {
+          if (!m || state.chatMsgs.some((x) => x.id === m.id)) return;
+          state.chatMsgs.push(m);
+          const c = state.chats.find((x) => x.id === m.chat_id);
+          if (c) {
+            c.last_message = String(m.body).slice(0, 300);
+            c.updated_at = m.created_at;
+            if (m.from_team) c.last_team_at = c.team_seen_at = m.created_at;
+            else {
+              c.last_visitor_at = m.created_at;
+              c.status = 'open';
+            }
+          }
+          if (!m.from_team) visitorWrote(m);
+          if (c) rerenderChat();
+          else loadChats().then(rerenderChat);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'chats' }, ({ eventType, new: n, old }) => {
+          if (eventType === 'DELETE') state.chats = state.chats.filter((x) => x.id !== (old && old.id));
+          else if (n && n.id) {
+            const i = state.chats.findIndex((x) => x.id === n.id);
+            if (i >= 0) state.chats[i] = { ...state.chats[i], ...n };
+            else state.chats.unshift(n);
+          }
+          rerenderChat();
+        })
+        .subscribe((status) => {
+          const was = chatLive;
+          chatLive = status === 'SUBSCRIBED';
+          // Back online after a drop: catch up on anything missed
+          if (chatLive && !was) loadChats().then(rerenderChat);
+          const live = $('[data-chat-live]');
+          if (live) live.classList.toggle('is-off', !chatLive);
+        });
+    }
+    // Safety net when real-time isn't connected: check every 20 seconds
+    setInterval(async () => {
+      if (chatLive || state.chatMissing) return;
+      const before = Math.max(0, ...state.chatMsgs.filter((m) => !m.from_team).map((m) => m.id));
+      await loadChats();
+      const fresh = state.chatMsgs.filter((m) => !m.from_team && m.id > before);
+      if (before && fresh.length) visitorWrote(fresh[fresh.length - 1]);
+      rerenderChat();
+    }, 20000);
+    setChatCount();
+
     const refresh = async () => {
       await load();
       const y = window.scrollY;
@@ -1494,6 +1714,55 @@ ${autoCard(ready, queued)}
     $('#view').addEventListener('click', async (e) => {
       const t = (sel) => e.target.closest(sel);
       let el;
+      if ((el = t('[data-chat-status]'))) {
+        const c = state.chats.find((x) => x.id === el.dataset.chatStatus);
+        if (!c) return;
+        const status = c.status === 'open' ? 'closed' : 'open';
+        busy(el, true);
+        const { error } = await sb.from('chats').update({ status, team_seen_at: new Date().toISOString() }).eq('id', c.id);
+        busy(el, false);
+        if (error) return toast(friendly(error), true);
+        c.status = status;
+        toast(status === 'closed' ? 'Chat closed. It opens again if they write.' : 'Chat reopened.');
+        return rerenderChat();
+      }
+      if ((el = t('[data-chat-delete]'))) {
+        const c = state.chats.find((x) => x.id === el.dataset.chatDelete);
+        if (!c) return;
+        const ok = await modal({
+          title: 'Delete this chat?',
+          sub: `The conversation with ${c.name || c.email} is removed for good.`,
+          submit: 'Delete',
+          body: '',
+          onSubmit: async () => {
+            const { error } = await sb.from('chats').delete().eq('id', c.id);
+            if (error) throw new Error(friendly(error));
+          },
+        });
+        if (!ok) return;
+        state.chats = state.chats.filter((x) => x.id !== c.id);
+        state.chatMsgs = state.chatMsgs.filter((m) => m.chat_id !== c.id);
+        toast('Chat deleted.');
+        location.hash = 'chat';
+        return;
+      }
+      if ((el = t('[data-alarm-key]'))) {
+        busy(el, true);
+        const { data, error } = await sb.rpc('chat_alarm_key');
+        busy(el, false);
+        if (error) return toast(friendly(error), true);
+        state.alarmKey = data || '';
+        return rerenderChat();
+      }
+      if (t('[data-copy-key]')) {
+        try {
+          await navigator.clipboard.writeText(state.alarmKey);
+          toast('Alarm key copied. Paste it into the alarm app.');
+        } catch {
+          toast('Select the key and copy it by hand.', true);
+        }
+        return;
+      }
       if ((el = t('[data-new-deal]'))) return quickOffer(el.dataset.newDeal);
       if ((el = t('[data-job-offer]'))) return quickOffer('', el.dataset.jobOffer);
       if (t('[data-new-post]')) return newPost();
@@ -1575,6 +1844,13 @@ ${autoCard(ready, queued)}
       }
     });
 
+    // Chat reply: Enter sends, Shift+Enter adds a new line
+    $('#view').addEventListener('keydown', (e) => {
+      if (e.target.id === 'chat-reply' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        e.target.form.requestSubmit();
+      }
+    });
     $('#view').addEventListener('input', (e) => {
       const tpl = e.target.closest('[data-tpl]');
       if (tpl) {
@@ -1721,6 +1997,27 @@ ${autoCard(ready, queued)}
         if (error) return showError(errBox, friendly(error));
         toast(`${data} offer${data === 1 ? '' : 's'} sent. Each creator has been emailed the full brief.`);
         return refresh();
+      }
+      if (form.matches('[data-chat-reply]')) {
+        e.preventDefault();
+        const body = String(form.elements.body.value || '').trim();
+        if (!body) return;
+        const btn = $('button[type="submit"]', form);
+        busy(btn, true);
+        const { data, error } = await sb.from('chat_messages').insert({ chat_id: form.dataset.chatReply, from_team: true, body }).select().single();
+        busy(btn, false);
+        if (error) return toast(friendly(error), true);
+        form.elements.body.value = '';
+        if (data && !state.chatMsgs.some((m) => m.id === data.id)) state.chatMsgs.push(data);
+        const c = data && state.chats.find((x) => x.id === data.chat_id);
+        if (c) {
+          c.last_message = body.slice(0, 300);
+          c.updated_at = c.last_team_at = c.team_seen_at = data.created_at;
+        }
+        rerenderChat();
+        const ta = $('#chat-reply');
+        if (ta) ta.focus();
+        return;
       }
       if (form.matches('[data-message]')) {
         e.preventDefault();

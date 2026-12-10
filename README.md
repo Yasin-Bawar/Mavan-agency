@@ -71,17 +71,12 @@ The website and app examples are built as real HTML/CSS layouts filled with **re
   - Nine industry apps: restaurant, hotel, travel agency, real estate, hospital, clinic, school, furniture and company (`INDUSTRIES_FA` and `APP_TEXT.fa` in `main.js`).
 - Dari wording: an app is «برنامه», never «اپ» (برنامهٔ موبایل، ویب‌سایت و برنامه), and a business is «تجارت», never «کاروبار» (تجارت تان، تجارت‌ها).
 - The Dari page has no "Why Mavan" (چرا ماوان) section; the English page still does.
-- **Dari pricing is by business size**, set for the Afghan market:
-  - تجارت کوچک (small business): $50, a website.
-  - تجارت بزرگ (big business): $100–200, website and app.
-  - تجارت کلان (large organisation): from $400, a full system.
-  - Hosting and care from $10/mo.
-  - A second list gives a range per business type: restaurant $50–200, fast food $50–150, wedding hall $80–200, hotel $100–400, travel agency $80–200, clinic $80–200, language & computer school $50–150, real estate $120–300, furniture $50–200, hospital and companies from $400.
+- **Dari prices are the same as English** (from `tools/prices.mjs`), shown in dollars without the HST note. The pricing section is generated, so edit the prices there and rebuild.
 - In Dari text, separate items with «،» and not «·»: in this font the middle dot looks exactly like the Persian zero «۰», so «۵۲ · دالر» reads as «۵۲۰».
 - It shares `styles.css` and `main.js` with the English page; `afg.css` only adds the font and mirrors left/right. `main.js` switches to Dari automatically when `<html lang="fa-…">` (industry copy in `INDUSTRIES_FA`, form messages, Persian month names and digits).
 - The contact form posts to the same `/api/contact`. Enquiries from this page are marked **Page: Dari page (/afg)** in the email, so you know to reply in Dari.
 - The **EN | دری** switch in the nav (on every screen size) moves between the two pages. The choice is remembered in the browser: someone who picked Dari is sent straight to `/afg/` the next time they open mavan.app, until they switch back to EN.
-- Change the email or phone in `websites/index.html`, `afg/index.html` and `tools/build-partners.mjs` (then rebuild). Prices differ on purpose (see above).
+- Change the email in `websites/index.html`, `afg/index.html` and `tools/build-partners.mjs` (then rebuild). The site shows no phone number on purpose: visitors reach you by email or the live chat.
 
 ## Industry landing pages (`/industries/`)
 
@@ -109,7 +104,7 @@ node tools/build-industries.mjs   # rewrites industries/**/index.html and sitema
 node tools/og-images.mjs          # only if titles or colours changed (needs Playwright)
 ```
 
-The build copies the icon sprite, the concept designs and the contact form from `websites/index.html`, so run it again after changing those on the websites page. Prices on the industry pages come from `PRICES` at the top of `tools/build-industries.mjs`: change them there and in `websites/index.html` together, then rebuild. Don't hand-edit `industries/**/index.html`; the next build overwrites it.
+The build copies the icon sprite, the concept designs and the contact form from `websites/index.html`, so run it again after changing those on the websites page. Prices on the industry pages, the pricing sections on `/websites/` and `/afg/` and the price under each example design all come from `tools/prices.mjs`: change them there, then rebuild. Don't hand-edit `industries/**/index.html`; the next build overwrites it.
 
 ## Gateway and Creator Partnerships (`/`, `/partners/`)
 
@@ -136,6 +131,15 @@ node tools/build-partners.mjs     # rewrites index.html and partners/**/index.ht
 node tools/build-industries.mjs   # refreshes sitemap.xml
 ```
 
+## Live chat
+
+Every public page loads a chat bubble at the bottom right (bottom left on the Dari page). `assets/js/main.js` loads `assets/js/chat.js` and `assets/css/chat.css` once the page is idle, and any element with `data-open-chat`, or a link ending in `#chat`, opens it. Visitors leave a name, an email and a message; the conversation carries on across pages.
+
+- **Answer** in the admin under **Chat**. New messages appear straight away with a sound. If the visitor has left the page, your reply is also emailed to them.
+- **Email alert:** a new chat emails `admin_email`, at most once every 30 minutes per chat.
+- **Alarm on your PC:** see [`desktop/README.md`](desktop/README.md).
+- **Database:** the tables and functions are in the "LIVE CHAT" section of `supabase/creators.sql`; re-run the file after changing it.
+
 ## Brand
 
 **Mavan** uses a lowercase wordmark (`mavan`, Inter Tight 600) next to an app-icon mark: a geometric "m" with the orange notification badge, the "new booking" moment the studio sells. The mark is inline SVG in `websites/index.html` (dark version in the nav, light version in the footer) and in `assets/img/favicon.svg`. The giant footer wordmark repeats the orange badge.
@@ -147,9 +151,8 @@ The content is written to be realistic, but it is **sample content**. Swap it fo
 | What | Where |
 | --- | --- |
 | Contact email (`hello@mavan.app`) | `websites/index.html` and `afg/index.html`: search for `hello@mavan.app` (shown address, mailto link and form fallback). Where form emails go is set by `CONTACT_TO` on Netlify. |
-| Phone (`+93 79 881 9664`) | `websites/index.html` and `afg/index.html`: contact section and footer (search for `tel:+93798819664`) |
 | Form delivery | Handled by `api/contact.js` + Resend (see *Deploy*). `data-endpoint="/api/contact"` on `#contact-form`; clear it to make the form open the visitor's email app instead. |
-| Prices ($250 Starter / $500 Growth / $1,000+ Custom App, care plans from $49/mo; the Dari page has its own Afghan pricing, see above) | `websites/index.html` and `afg/index.html`: Pricing section, the "from $…" line under each example design, and the Budget chips in the contact form. The industry pages read them from `PRICES` in `tools/build-industries.mjs` (rebuild after changing). |
+| Prices (websites from $100, care plans $30/$50/$100 a month, apps from $499; CAD + 13% HST) | `tools/prices.mjs` is the one price list: the pricing sections on `/websites/` and `/afg/`, the industry pages and the "from $…" line under each example design. The contact form's quote builder is `tools/quote.mjs`, and the Dari budget chips are in `afg/index.html`. Run `node tools/build-industries.mjs` after changing them. |
 | Example designs (Bella Napoli, Fade Factory, Glow Studio, Iron Temple, SmileCare, Petal & Stem) | `websites/index.html` → Example designs. These are clearly labelled **concepts**, not clients. When you launch real projects, swap a concept for the real one (with the client's permission) and you can add genuine results and testimonials then. The site deliberately shows no reviews, ratings or client logos until they are real. |
 | Industry copy & app previews | `assets/js/main.js` → `INDUSTRIES` (homepage tabs), `INDUSTRIES_FA` (the Dari page's own industries) and `APP_SCREENS` (one app layout per industry, also used on the industry pages). The industry pages' own copy is in `tools/niches.mjs`. |
 | Social links | `websites/index.html` footer (`href="#"`) |

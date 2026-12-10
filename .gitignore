@@ -4,3 +4,4 @@ dist/
 
 # Email outreach work stays local, not on GitHub
 outreach/
+config.bat

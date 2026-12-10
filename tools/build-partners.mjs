@@ -59,7 +59,6 @@ const ORG = {
   url: `${SITE}/`,
   logo: `${SITE}/assets/img/favicon.svg`,
   email: 'hello@mavan.app',
-  telephone: '+93 79 881 9664',
 };
 
 /* ---------- page shell ---------- */
@@ -155,7 +154,7 @@ const footer = (base) => `
             <span class="brand-name">mavan</span>
           </a>
           <p>Two ways to grow: websites and apps for local businesses, and creator partnerships that connect brands with content creators.</p>
-          <div class="footer-contact"><a href="tel:+93798819664">${icon('i-call')}<span dir="ltr">+93 79 881 9664</span></a><a href="mailto:hello@mavan.app">${icon('i-mail')}<span dir="ltr">hello@mavan.app</span></a></div>
+          <div class="footer-contact"><a href="mailto:hello@mavan.app">${icon('i-mail')}<span dir="ltr">hello@mavan.app</span></a></div>
           <a href="${base}partners/#start" class="btn btn-light btn-sm">Get started${arrowBtn}</a>
         </div>
 
@@ -354,7 +353,7 @@ const gateway = () => {
           </div>
           <div class="gw-talk-actions">
             <a class="btn btn-accent" href="mailto:hello@mavan.app">hello@mavan.app${arrowBtn}</a>
-            <a class="btn btn-ghost btn-ghost--solid" href="tel:+93798819664">${icon('i-call')}<span dir="ltr">+93 79 881 9664</span></a>
+            <button type="button" class="btn btn-ghost btn-ghost--solid" data-open-chat>${icon('i-chat')}<span>Chat with us live</span></button>
           </div>
         </div>
       </div>
@@ -1397,6 +1396,7 @@ const appPage = ({ kind }) => {
         ['payouts', 'i-wallet', 'Payouts', true],
         ['posts', 'i-megaphone', 'Opportunities', false],
         ['invites', 'i-mail', 'Invites', false],
+        ['chat', 'i-chat', 'Chat', true],
       ]
     : isBrand
     ? [['review', 'i-play', 'To review', true], ['jobs', 'i-briefcase', 'Your jobs', false], ['approved', 'i-check', 'Approved', false]]

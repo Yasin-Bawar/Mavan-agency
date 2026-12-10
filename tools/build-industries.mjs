@@ -12,11 +12,22 @@ import { fileURLToPath } from 'node:url';
 import { NICHES } from './niches.mjs';
 import { SIGNATURES, TICKERS } from './signatures.mjs';
 import { quoteBlock } from './quote.mjs';
+import { BUSINESS, pricingSection } from './prices.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = 'https://mavan.app';
-// Same prices as the homepage pricing section. Change them here and in index.html together.
-const PRICES = { starter: '$99+', growth: '$499+', custom: '$499+', care: '$19/mo' };
+// Prices come from tools/prices.mjs (the price list). Per industry: starter = the smallest website it offers,
+// growth = the website + system bundle, custom = the customer app.
+const money = (n) => `$${n.toLocaleString('en-US')}`;
+const PRICES = { custom: 'from $499', care: '$30/mo' };
+// The Starter and Growth plan lists come from the price list too
+for (const n of NICHES) {
+  const b = BUSINESS[n.slug];
+  if (!b) throw new Error(`No prices for ${n.slug} in tools/prices.mjs`);
+  const a = (t) => t.replace(/&/g, '&amp;');
+  n.plans.starter = [...b.sizes.map(([name, p]) => `${a(name)} · ${money(p)}`), 'Works on every phone', 'Live in 7 days'];
+  n.plans.growth = [`A ${b.pages}-page website`, ...b.features.map(a), 'Live in 14 days'];
+}
 
 // The websites homepage (moved to /websites/ when mavan.app became the service gateway)
 let INDEX = fs.readFileSync(path.join(ROOT, 'websites/index.html'), 'utf8');
@@ -35,6 +46,34 @@ if (!QUOTE_RE.test(INDEX)) {
   INDEX = `${a}<!-- quote:start --><!-- quote:end -->${b}`;
   const [c, d] = cut(INDEX, '<fieldset class="chips">\n              <legend>Budget</legend>');
   INDEX = c.replace(/\n\s*$/, '\n') + d.replace(/^\n\s*\n/, '\n');
+}
+// The pricing section on /websites/ and /afg/ (tools/prices.mjs) and the price on each example design
+const PRICING_RE = /<!-- pricing:start -->[\s\S]*?<!-- pricing:end -->/;
+const BADGES = {
+  en: [['Bella Napoli', '$600'], ['Fade Factory', '$500'], ['Glow Studio', '$500'], ['Iron Temple', '$1,000'], ['SmileCare Dental', '$1,299'], ['Petal &amp; Stem', '$1,200']],
+  fa: [['پیتزا ناپولی', '۶۰۰'], ['فست فود نارنج', '۳۰۰'], ['تالار مهتاب', '۵۰۰'], ['هوتل سیمرغ', '۷۹۹'], ['آژانس سفر آسمان', '۴۰۰'], ['شفاخانهٔ شفا', '۱٬۴۹۹'], ['کلینیک دندان لبخند', '۱٬۲۹۹'], ['کلینیک تخصصی مهر', '۱٬۰۰۰'], ['آکادمی پیشرو', '۴۰۰'], ['املاک امید', '۶۹۹'], ['فرنیچر سرو', '۴۰۰'], ['شرکت آریا', '۶۹۹']],
+};
+const setBadges = (html, lang) => {
+  for (const [name, price] of BADGES[lang]) {
+    const i = html.indexOf(`<h3>${name}</h3>`);
+    if (i < 0) throw new Error(`Concept not found: ${name}`);
+    const j = html.indexOf('<div class="case-result"><b>', i);
+    const k = html.indexOf('</b>', j);
+    const b = j + '<div class="case-result"><b>'.length;
+    html = html.slice(0, b) + (lang === 'fa' ? `از ${price} دالر` : `from ${price}`) + html.slice(k);
+  }
+  return html;
+};
+for (const [file, lang, num] of [['websites/index.html', 'en', '7'], ['afg/index.html', 'fa', '۶']]) {
+  const f = path.join(ROOT, file);
+  const html = fs.readFileSync(f, 'utf8');
+  if (!PRICING_RE.test(html)) throw new Error(`No pricing markers in ${file}`);
+  const updated = setBadges(html.replace(PRICING_RE, () => pricingSection(lang, num)), lang);
+  if (updated !== html) {
+    fs.writeFileSync(f, updated);
+    console.log(`wrote ${file} (pricing)`);
+  }
+  if (lang === 'en') INDEX = updated;
 }
 {
   const updated = INDEX.replace(QUOTE_RE, () => quoteBlock());
@@ -114,7 +153,7 @@ const northline = (base) => `<article class="case reveal">
                 <h3>Northline Renovations</h3>
                 <p>Concept website with a project gallery and a quote form that takes photos, for a renovation contractor.</p>
               </div>
-              <div class="case-result"><b>from ${PRICES.growth}</b><span>Growth plan</span></div>
+              <div class="case-result"><b>from ${money(BUSINESS.contractors.bundle[1])}</b><span>Growth plan</span></div>
             </div>
             <ul class="case-tags"><li>Contractor</li><li>Website</li><li>Quote requests</li></ul>
           </article>`;
@@ -211,7 +250,7 @@ const footer = (base) => `
             <span class="brand-name">mavan</span>
           </a>
           <p>Websites, booking systems and apps for local businesses that want more customers and less admin.</p>
-          <div class="footer-contact"><a href="tel:+93798819664">${icon('i-call')}<span dir="ltr">+93 79 881 9664</span></a><a href="mailto:hello@mavan.app">${icon('i-mail')}<span dir="ltr">hello@mavan.app</span></a></div>
+          <div class="footer-contact"><a href="mailto:hello@mavan.app">${icon('i-mail')}<span dir="ltr">hello@mavan.app</span></a></div>
           <a href="#contact" class="btn btn-light btn-sm">Start a project${arrowBtn}</a>
         </div>
 
@@ -297,7 +336,6 @@ const ORG = {
   url: `${SITE}/`,
   logo: `${SITE}/assets/img/favicon.svg`,
   email: 'hello@mavan.app',
-  telephone: '+93 79 881 9664',
 };
 
 /* ---------- one industry page ---------- */
@@ -360,10 +398,13 @@ const nichePage = (n) => {
   };
 
   const links = [['#features', 'Features'], ['#calculator', 'Calculator'], ['#marketing', 'Marketing'], ['#pricing', 'Pricing'], ['#faq', 'FAQ']];
+  const biz = BUSINESS[n.slug];
+  const amp = (t) => t.replace(/&/g, '&amp;');
+  const prices = { starter: `from ${money(biz.sizes[0][1])}`, growth: money(biz.bundle[1]), custom: PRICES.custom };
   const planCard = (key, name, price, desc, featured, btn) => `
           <div class="plan${featured ? ' plan--featured' : ''} reveal">
             <div class="plan-name"><span>${name}</span>${featured ? '<span class="plan-badge">Recommended</span>' : ''}</div>
-            <p class="plan-price">${price}<small>one-time</small></p>
+            <p class="plan-price">${price}<small>one-time + care plan</small></p>
             <p class="plan-desc">${desc}</p>
             <a href="#contact" class="btn ${featured ? 'btn-accent' : 'btn-ghost'} btn-block">${btn}${featured ? arrowBtn : icon('i-arrow')}</a>
             <ul class="plan-features">
@@ -636,14 +677,15 @@ ${nav({ base, links, cta: 'Get a free demo' })}
           <p class="section-sub reveal">Fixed prices, no hidden fees and no commission on your sales. Every plan includes 30 days of free support after launch.</p>
         </div>
         <div class="pricing-grid" data-stagger>
-          ${planCard('starter', 'Starter', PRICES.starter, `A fast ${n.noun} website to get found and get the phone ringing.`, false, 'Get started')}
-          ${planCard('growth', 'Growth', PRICES.growth, `Your website plus the online system your ${n.noun} runs on.`, true, 'Get started')}
-          ${planCard('custom', 'Your Own App', PRICES.custom, 'An app your customers download: simple from $499, pro $999, custom from $1,999.', false, 'Book a call')}
-        </div>
+          ${planCard('starter', 'Starter', prices.starter, `A fast ${n.noun} website to get found and get the phone ringing.`, false, 'Get started')}
+          ${planCard('growth', 'Growth', prices.growth, `${amp(biz.bundle[0].charAt(0).toUpperCase() + biz.bundle[0].slice(1))}: the website plus the system your ${n.noun} runs on.`, true, 'Get started')}
+          ${planCard('custom', 'Your Own App', prices.custom, 'An app your customers download: simple from $499 + $29/mo, pro from $999 + $39/mo, custom from $1,999 + $49/mo.', false, 'Book a call')}
+        </div>${biz.also ? `
+        <p class="pl-also reveal"><b>Also available:</b> ${biz.also.map(([a, b]) => `${amp(a)} <span>${amp(b)}</span>`).join(' · ')}</p>` : ''}
         <div class="care reveal">
           <span class="care-ico">${icon('i-wrench')}</span>
-          <p><b>Care plans from ${PRICES.care}.</b> Hosting, security, backups, updates and monthly edits. SEO setup is $99, and ads or social media are quoted on your free call.</p>
-          <a href="#contact" class="link-arrow">Ask about marketing${icon('i-arrow')}</a>
+          <p><b>Care plans: Basic $30, Standard $50 or Premium $100 a month.</b> One comes with every website: hosting, security, backups, updates and edits. No contract, cancel with 30 days’ notice. Marketing: Google profile setup $79, SEO setup $99, social media $249/mo, ads $199/mo. All prices in CAD, plus 13% HST.</p>
+          <a href="../../websites/#pricing" class="link-arrow">See the full price list${icon('i-arrow')}</a>
         </div>
       </div>
     </section>

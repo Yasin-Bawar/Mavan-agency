@@ -1,40 +1,54 @@
-// Live quote builder for the contact forms: website size + features, with a running price.
-// Prices match the internal price list (CAD, before tax). Each item:
+// Live quote builder for the contact forms: website size, system, care plan, app and extras, with a running price.
+// Prices match the price list in tools/prices.mjs (CAD, before tax). Each item:
 //   [name, short description, one-time price, monthly, kind, flags]
-//   kind 'plan' = sets the monthly hosting & care plan (the highest one counts)
-//   kind 'add'  = its monthly is added on top (apps, SMS, shops, SEO)
+//   kind 'care' = the monthly care plan (pick one; counts only once a website size is picked)
+//   kind 'add'  = its monthly is added on top (apps, marketing)
 //   flags: { from: true } price is a starting price; { each: 'town' } price per unit
 
 export const SIZES = [
-  ['1 page', 'One sharp page with everything', 99, 19],
-  ['3 pages', 'Home, services, contact', 199, 19],
-  ['5 pages', 'Room for your full story', 399, 19, 'plan', { pick: true }],
-  ['10 pages', 'Detailed services & SEO pages', 699, 29],
-  ['15 pages', 'Large site, many services', 899, 39],
+  ['1 page', 'One sharp page with everything', 100, 0],
+  ['3 pages', 'Home, services, contact, gallery', 200, 0],
+  ['5 pages', 'Gallery, reviews, Google profile', 400, 0, 'add', { pick: true }],
+  ['10 pages', 'Service & city pages for Google', 699, 0],
+  ['15 pages', 'Custom animations, advanced SEO', 899, 0],
 ];
 
 // Step 2: the one system a business runs on. It includes everything that system does (deposits, reminders,
 // profiles, memberships…) plus a simple app for the owner to manage it, so there is nothing else to pick.
 // Industry pages swap in their own version from tools/niches.mjs (formFeatures).
 export const GENERAL = [
-  ['Online booking', 'Customers book 24/7 with reminders and deposits, plus an app to manage your bookings', 100, 29, 'plan'],
-  ['Online ordering', 'Pickup & delivery at 0% commission, plus an app to manage your orders', 200, 39, 'plan'],
-  ['Online store', 'Up to 100 products with card payments, plus an app to manage your orders', 800, 39, 'plan'],
+  ['Online booking', 'Customers book 24/7 with reminders and deposits, plus an app to manage your bookings', 100, 0, 'add'],
+  ['Booking + ordering', 'Pickup & delivery at 0% commission, plus an app to manage it all', 200, 0, 'add'],
+  ['Online store', 'Up to 100 products with card payments, plus an app to manage your orders', 800, 0, 'add'],
 ];
 
-// Step 3: an app your customers download (pick one). Not needed to manage bookings or orders: that app is included above.
+// Step 3: the monthly care plan that comes with every website (pick one)
+export const CARE = [
+  ['Basic', 'Hosting, SSL, daily backups, uptime monitoring, 1 small edit a month', 0, 30, 'care'],
+  ['Standard', 'Basic + 3 edits a month, booking help, Google updates, monthly speed & security check', 0, 50, 'care', { pick: true }],
+  ['Premium', 'Standard + unlimited small edits, same-day support, monthly SEO, a new section every 3 months', 0, 100, 'care'],
+];
+
+// Step 4: an app your customers download (pick one). Not needed to manage bookings or orders: that app is included above.
 export const APPS = [
-  ['Simple app', 'Your customers book or order in your own iOS & Android app', 499, 29, 'add'],
-  ['Pro app', 'Accounts, payments, loyalty and push alerts', 999, 39, 'add'],
+  ['Simple app', 'Your customers book or order in your own iOS & Android app', 499, 29, 'add', { from: true }],
+  ['Pro app', 'Accounts, payments, loyalty and push alerts', 999, 39, 'add', { from: true }],
   ['Custom app', 'Built from scratch for your idea', 1999, 49, 'add', { from: true }],
 ];
 
-// Step 4: one-time extras
+// Step 5: extras (one-time) and marketing (monthly)
 export const EXTRAS = [
-  ['Logo & branding', 'Logo, colours and fonts', 59, 0],
-  ['Google Maps profile', 'Set up and tuned to show on Maps', 79, 0],
+  ['Logo & brand kit', 'Logo, colours and fonts', 59, 0],
+  ['Website text', 'We write all the words for your site', 99, 0],
+  ['Extra page', 'One more page, per page', 49, 0],
+  ['Google profile setup', 'Google Business Profile set up to show on Maps', 79, 0],
   ['SEO setup', 'Titles, keywords and Google set up to rank locally', 99, 0],
   ['3D section', 'An interactive 3D section, per section', 199, 0],
+];
+export const MARKETING = [
+  ['Google profile care', 'Posts, photos and review replies on Google', 0, 99, 'add'],
+  ['Social media', '12 posts a month on your accounts', 0, 249, 'add'],
+  ['Google / Meta ads', 'We run and tune your ads (ad budget paid to Google/Meta)', 0, 199, 'add'],
 ];
 
 const money = (n) => `$${n.toLocaleString('en-US')}`;
@@ -46,20 +60,19 @@ const priceText = (price, mo, kind, flags = {}) => {
   const top = price ? `${flags.from ? 'from ' : ''}+${money(price)}${flags.each ? ` <i>/ ${flags.each}</i>` : ''}` : `${money(mo)}<i>/mo</i>`;
   let sub = '';
   if (price && mo && kind === 'add') sub = `+ ${money(mo)}/mo`;
-  if (price && mo && kind === 'plan') sub = `${money(mo)}/mo plan`;
   return `<span class="q-price"><b>${top}</b>${sub ? `<small>${sub}</small>` : ''}</span>`;
 };
 
 const dataAttrs = (price, mo, kind, flags = {}) =>
-  `data-price="${price}" data-mo="${mo}" data-kind="${kind || 'plan'}"${flags.from ? ' data-from' : ''}`;
+  `data-price="${price}" data-mo="${mo}" data-kind="${kind || 'add'}"${flags.from ? ' data-from' : ''}`;
 
 const sizeTile = ([name, desc, price, mo, , flags = {}]) => `<label class="q-size">
-                  <input type="radio" name="size" value="${esc(name)}" data-detail="Website size" ${dataAttrs(price, mo, 'plan')} />
+                  <input type="radio" name="size" value="${esc(name)}" data-detail="Website size" data-size ${dataAttrs(price, mo, 'add')} />
                   <span class="q-card">${flags.pick ? '<em class="q-pick">Our pick</em>' : ''}
                     <span class="q-tick">${check}</span>
                     <b>${esc(name)}</b>
                     <small>${esc(desc)}</small>
-                    <span class="q-cost">${money(price)}<i>then ${money(mo)}/mo</i></span>
+                    <span class="q-cost">${money(price)}<i>+ care plan</i></span>
                   </span>
                 </label>`;
 
@@ -72,15 +85,24 @@ const featTile = ([name, desc, price, mo, kind, flags = {}], group = 'features',
                   </span>
                 </label>`;
 
+const careTile = ([name, desc, , mo, , flags = {}]) => `<label class="q-feat q-care">
+                  <input type="radio" name="care" value="${esc(name)} care plan" data-detail="Care plan" data-price="0" data-mo="${mo}" data-kind="care"${flags.pick ? ' checked' : ''} />
+                  <span class="q-card">${flags.pick ? '<em class="q-pick">Most popular</em>' : ''}
+                    <span class="q-tick">${check}</span>
+                    <span class="q-txt"><b>${esc(name)}</b><small>${esc(desc)}</small></span>
+                    <span class="q-price"><b>${money(mo)}<i>/mo</i></b></span>
+                  </span>
+                </label>`;
+
 // The whole builder. `noun` is e.g. "barbershop"; `features` the industry's own options.
 export const quoteBlock = ({ noun = 'business', features = GENERAL } = {}) => `<!-- quote:start -->
             <div class="quote" data-quote>
               <fieldset class="q-step">
-                <legend class="q-head"><span class="q-num">1</span><span><b>Pick a website size</b><small>Custom design, works on every phone, hosting included.</small></span></legend>
+                <legend class="q-head"><span class="q-num">1</span><span><b>Pick a website size</b><small>Custom design that works on every phone.</small></span></legend>
                 <div class="q-sizes">
                 ${SIZES.map(sizeTile).join('\n                ')}
                 <label class="q-size q-size--unsure">
-                  <input type="radio" name="size" value="Not sure yet" data-detail="Website size" data-price="0" data-mo="0" data-kind="plan" />
+                  <input type="radio" name="size" value="Not sure yet" data-detail="Website size" data-price="0" data-mo="0" data-kind="add" />
                   <span class="q-card">
                     <span class="q-tick">${check}</span>
                     <b>Not sure yet</b>
@@ -99,16 +121,24 @@ export const quoteBlock = ({ noun = 'business', features = GENERAL } = {}) => `<
               </fieldset>
 
               <fieldset class="q-step">
-                <legend class="q-head"><span class="q-num">3</span><span><b>Want an app your customers download?</b><small>Optional. Pick one.</small></span></legend>
+                <legend class="q-head"><span class="q-num">3</span><span><b>Pick a care plan</b><small>One comes with every website: hosting, security, backups and edits. No contract.</small></span></legend>
+                <div class="q-feats">
+                ${CARE.map(careTile).join('\n                ')}
+                </div>
+              </fieldset>
+
+              <fieldset class="q-step">
+                <legend class="q-head"><span class="q-num">4</span><span><b>Want an app your customers download?</b><small>Optional. Pick one.</small></span></legend>
                 <div class="q-feats">
                 ${APPS.map((f) => featTile(f, 'app', 'App')).join('\n                ')}
                 </div>
               </fieldset>
 
               <fieldset class="q-step">
-                <legend class="q-head"><span class="q-num">4</span><span><b>Extras</b><small>Optional. Add any time later too.</small></span></legend>
+                <legend class="q-head"><span class="q-num">5</span><span><b>Extras &amp; marketing</b><small>Optional. Add any time later too.</small></span></legend>
                 <div class="q-feats q-feats--extras">
                 ${EXTRAS.map((f) => featTile(f, 'features', 'Extras')).join('\n                ')}
+                ${MARKETING.map((f) => featTile(f, 'features', 'Marketing')).join('\n                ')}
                 </div>
               </fieldset>
 

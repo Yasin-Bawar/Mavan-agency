@@ -1739,6 +1739,244 @@ select cron.schedule('mavan-invites', '*/10 * * * *', 'select private.invite_tic
 
 
 -- =====================================================================
+-- LIVE CHAT
+-- The chat bubble on the public pages (assets/js/chat.js), the Chat page in the admin and the
+-- Windows alarm app (assets/downloads/mavan-chat-alarm.py).
+-- Visitors never touch the tables: they only call chat_start / chat_send / chat_poll with the
+-- chat's secret token. Admins read and reply through the tables (row level security), live.
+-- =====================================================================
+insert into private.settings (key, value) values
+  ('alarm_secret', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
+on conflict (key) do nothing;
+
+create table if not exists public.chats (
+  id                uuid primary key default gen_random_uuid(),
+  token             uuid not null default gen_random_uuid(),
+  name              text not null default '' check (char_length(name) <= 80),
+  email             text not null default '' check (char_length(email) <= 200),
+  topic             text not null default 'other' check (topic in ('websites', 'brand', 'creator', 'other')),
+  page              text not null default '' check (char_length(page) <= 300),
+  lang              text not null default 'en' check (lang in ('en', 'fa')),
+  status            text not null default 'open' check (status in ('open', 'closed')),
+  last_message      text not null default '',
+  last_visitor_at   timestamptz,
+  last_team_at      timestamptz,
+  team_seen_at      timestamptz,
+  visitor_seen_at   timestamptz,
+  alerted_at        timestamptz,
+  reply_alerted_at  timestamptz,
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now()
+);
+create index if not exists chats_updated_idx on public.chats (updated_at desc);
+create index if not exists chats_created_idx on public.chats (created_at desc);
+
+create table if not exists public.chat_messages (
+  id          bigint generated always as identity primary key,
+  chat_id     uuid not null references public.chats (id) on delete cascade,
+  from_team   boolean not null default false,
+  body        text not null check (char_length(body) between 1 and 2000),
+  created_at  timestamptz not null default now()
+);
+create index if not exists chat_messages_chat_idx on public.chat_messages (chat_id, id);
+
+alter table public.chats         enable row level security;
+alter table public.chat_messages enable row level security;
+revoke all on public.chats, public.chat_messages from anon, authenticated;
+grant select, update, delete on public.chats to authenticated;
+grant select, insert on public.chat_messages to authenticated;
+
+drop policy if exists chats_admin_select on public.chats;
+drop policy if exists chats_admin_update on public.chats;
+drop policy if exists chats_admin_delete on public.chats;
+create policy chats_admin_select on public.chats for select to authenticated using (public.is_admin());
+create policy chats_admin_update on public.chats for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy chats_admin_delete on public.chats for delete to authenticated using (public.is_admin());
+
+drop policy if exists chat_messages_admin_select on public.chat_messages;
+drop policy if exists chat_messages_admin_insert on public.chat_messages;
+create policy chat_messages_admin_select on public.chat_messages for select to authenticated using (public.is_admin());
+-- The team can only write as the team
+create policy chat_messages_admin_insert on public.chat_messages for insert to authenticated
+  with check (public.is_admin() and from_team);
+
+-- A chat waits for us when the visitor wrote after our last reply and after we last opened it
+create or replace function private.chat_waiting(c public.chats)
+returns boolean language sql immutable set search_path = '' as $$
+  select c.status = 'open' and c.last_visitor_at is not null
+     and c.last_visitor_at > greatest(coalesce(c.last_team_at, '-infinity'), coalesce(c.team_seen_at, '-infinity'));
+$$;
+
+create or replace function private.chat_messages_after_insert()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  c public.chats;
+begin
+  if new.from_team then
+    update public.chats
+       set last_team_at = now(), team_seen_at = now(), last_message = left(new.body, 300), updated_at = now()
+     where id = new.chat_id
+    returning * into c;
+    -- The visitor left the page: email them the reply (at most once every 10 minutes)
+    if c.email <> '' and coalesce(c.visitor_seen_at, '-infinity') < now() - interval '2 minutes'
+       and coalesce(c.reply_alerted_at, '-infinity') < now() - interval '10 minutes' then
+      update public.chats set reply_alerted_at = now() where id = c.id;
+      perform private.notify(jsonb_build_object('type', 'chat_reply', 'to', c.email, 'name', c.name,
+        'lang', c.lang, 'page', c.page, 'body', left(new.body, 1500)));
+    end if;
+  else
+    update public.chats
+       set last_visitor_at = now(), status = 'open', last_message = left(new.body, 300), updated_at = now()
+     where id = new.chat_id
+    returning * into c;
+    -- Backup email to the team (the alarm app and the admin page are the fast way), at most every 30 minutes per chat
+    if coalesce(c.alerted_at, '-infinity') < now() - interval '30 minutes' then
+      update public.chats set alerted_at = now() where id = c.id;
+      perform private.notify(jsonb_build_object('type', 'admin_new_chat', 'to', private.setting('admin_email'),
+        'chat_id', c.id, 'name', c.name, 'email', c.email, 'topic', c.topic, 'page', c.page,
+        'body', left(new.body, 1500)));
+    end if;
+  end if;
+  return null;
+end;
+$$;
+
+drop trigger if exists chat_messages_after_insert on public.chat_messages;
+create trigger chat_messages_after_insert
+  after insert on public.chat_messages
+  for each row execute function private.chat_messages_after_insert();
+
+-- ---------- what visitors can call (with the anon key) ----------
+create or replace function public.chat_start(p_name text, p_email text, p_topic text, p_page text, p_lang text, p_body text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_name  text := btrim(coalesce(p_name, ''));
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_body  text := btrim(coalesce(p_body, ''));
+  c public.chats;
+begin
+  if v_name = '' or char_length(v_name) > 80 then
+    raise exception 'Please add your name.';
+  end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or char_length(v_email) > 200 then
+    raise exception 'Please add a valid email, so we can reply.';
+  end if;
+  if v_body = '' or char_length(v_body) > 2000 then
+    raise exception 'Please write a message (up to 2,000 characters).';
+  end if;
+  if (select count(*) from public.chats where created_at > now() - interval '1 hour') >= 60
+     or (select count(*) from public.chats where email = v_email and created_at > now() - interval '1 hour') >= 5 then
+    raise exception 'Too many chats right now. Please email hello@mavan.app instead.';
+  end if;
+  insert into public.chats (name, email, topic, page, lang, visitor_seen_at)
+  values (v_name, v_email,
+          case when p_topic in ('websites', 'brand', 'creator') then p_topic else 'other' end,
+          left(coalesce(p_page, ''), 300),
+          case when p_lang = 'fa' then 'fa' else 'en' end,
+          now())
+  returning * into c;
+  insert into public.chat_messages (chat_id, body) values (c.id, v_body);
+  return jsonb_build_object('id', c.id, 'token', c.token);
+end;
+$$;
+
+create or replace function public.chat_send(p_id uuid, p_token uuid, p_body text)
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare
+  v_body text := btrim(coalesce(p_body, ''));
+  v_id bigint;
+begin
+  if not exists (select 1 from public.chats where id = p_id and token = p_token) then
+    raise exception 'Chat not found';
+  end if;
+  if v_body = '' or char_length(v_body) > 2000 then
+    raise exception 'Please write a message (up to 2,000 characters).';
+  end if;
+  if (select count(*) from public.chat_messages
+       where chat_id = p_id and not from_team and created_at > now() - interval '10 minutes') >= 20 then
+    raise exception 'You''re sending messages very fast. Please wait a minute.';
+  end if;
+  update public.chats set visitor_seen_at = now() where id = p_id;
+  insert into public.chat_messages (chat_id, body) values (p_id, v_body) returning id into v_id;
+  return v_id;
+end;
+$$;
+
+create or replace function public.chat_poll(p_id uuid, p_token uuid, p_after bigint default 0)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  c public.chats;
+begin
+  update public.chats set visitor_seen_at = now() where id = p_id and token = p_token returning * into c;
+  if c.id is null then
+    raise exception 'Chat not found';
+  end if;
+  return jsonb_build_object(
+    'status', c.status,
+    'messages', coalesce((
+      select jsonb_agg(jsonb_build_object('id', m.id, 'from_team', m.from_team, 'body', m.body, 'at', m.created_at) order by m.id)
+      from (select * from public.chat_messages where chat_id = p_id and id > coalesce(p_after, 0) order by id limit 200) m
+    ), '[]'::jsonb));
+end;
+$$;
+
+-- ---------- the Windows alarm app ----------
+create or replace function public.chat_alarm_status(p_secret text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_latest public.chats;
+  v_count int;
+begin
+  if coalesce(p_secret, '') = '' or p_secret is distinct from private.setting('alarm_secret') then
+    raise exception 'Not allowed';
+  end if;
+  select count(*) into v_count from public.chats c where private.chat_waiting(c);
+  select * into v_latest from public.chats c where private.chat_waiting(c) order by c.last_visitor_at desc limit 1;
+  return jsonb_build_object(
+    'waiting', v_count,
+    'latest', case when v_latest.id is null then null else jsonb_build_object(
+      'id', v_latest.id, 'name', v_latest.name, 'topic', v_latest.topic,
+      'body', left(v_latest.last_message, 140), 'at', v_latest.last_visitor_at) end);
+end;
+$$;
+
+create or replace function public.chat_alarm_key()
+returns text language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Not allowed';
+  end if;
+  return private.setting('alarm_secret');
+end;
+$$;
+
+revoke all on function public.chat_start(text, text, text, text, text, text) from public;
+revoke all on function public.chat_send(uuid, uuid, text) from public;
+revoke all on function public.chat_poll(uuid, uuid, bigint) from public;
+revoke all on function public.chat_alarm_status(text) from public;
+revoke all on function public.chat_alarm_key() from public, anon;
+revoke all on function private.chat_waiting(public.chats) from public;
+grant execute on function public.chat_start(text, text, text, text, text, text) to anon, authenticated;
+grant execute on function public.chat_send(uuid, uuid, text) to anon, authenticated;
+grant execute on function public.chat_poll(uuid, uuid, bigint) to anon, authenticated;
+grant execute on function public.chat_alarm_status(text) to anon, authenticated;
+grant execute on function public.chat_alarm_key() to authenticated;
+
+-- Live updates in the admin (Supabase Realtime only sends rows the admin may read)
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'chats') then
+      alter publication supabase_realtime add table public.chats;
+    end if;
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'chat_messages') then
+      alter publication supabase_realtime add table public.chat_messages;
+    end if;
+  end if;
+end;
+$$;
+
+-- =====================================================================
 -- AFTER YOU RUN THIS
 --
 -- 1. Make yourself an admin. First create your login in
@@ -1778,4 +2016,7 @@ select cron.schedule('mavan-invites', '*/10 * * * *', 'select private.invite_tic
 --    Bounces and spam reports: in Resend > Webhooks add https://www.mavan.app/api/resend-webhook
 --    with the events email.bounced and email.complained, and save its signing secret in
 --    Vercel as RESEND_WEBHOOK_SECRET.
+--
+-- 7. Live chat. Answer chats in admin > Chat. For the alarm on your Windows PC, open
+--    admin > Chat, download the alarm app and copy the alarm key shown there.
 -- =====================================================================
