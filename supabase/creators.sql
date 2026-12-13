@@ -1296,6 +1296,10 @@ create table if not exists public.email_optouts (
   email      text primary key check (email = lower(email)),
   created_at timestamptz not null default now()
 );
+-- Added later: why the address is on the list (unsubscribed, or bounced before a list was cleared)
+alter table public.email_optouts add column if not exists reason text not null default 'unsubscribed';
+alter table public.email_optouts drop constraint if exists email_optouts_reason_check;
+alter table public.email_optouts add constraint email_optouts_reason_check check (reason in ('unsubscribed', 'bounced'));
 
 create or replace function private.invites_before_write()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -1304,7 +1308,8 @@ begin
   new.updated_at := now();
   if tg_op = 'INSERT' then
     if exists (select 1 from public.email_optouts o where o.email = new.email) then
-      new.status := 'unsubscribed';
+      new.status := coalesce((select case o.reason when 'bounced' then 'bounced' else 'unsubscribed' end
+                              from public.email_optouts o where o.email = new.email), 'unsubscribed');
     elsif exists (select 1 from public.creators c where lower(c.email) = new.email) then
       new.status := 'joined';
     else
@@ -1347,9 +1352,9 @@ begin
   update public.invites i set status = 'joined'
   where i.id = any (p_ids) and i.status in ('new', 'failed')
     and exists (select 1 from public.creators c where lower(c.email) = i.email);
-  update public.invites i set status = 'unsubscribed'
-  where i.id = any (p_ids) and i.status in ('new', 'failed')
-    and exists (select 1 from public.email_optouts o where o.email = i.email);
+  update public.invites i set status = case o.reason when 'bounced' then 'bounced' else 'unsubscribed' end
+  from public.email_optouts o
+  where i.id = any (p_ids) and i.status in ('new', 'failed') and o.email = i.email;
   return query
   update public.invites i set status = 'sending', error = '', claimed_at = now()
   where i.id in (
@@ -1520,6 +1525,7 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   r record;
   v_loc text;
+  v_body jsonb;
 begin
   for r in
     select distinct i.request_id, res.status_code, res.headers, res.content, res.error_msg, res.timed_out
@@ -1527,7 +1533,24 @@ begin
     join net._http_response res on res.id = i.request_id
     where i.status = 'sending' and i.request_id is not null
   loop
-    if r.status_code between 300 and 399 then
+    if r.status_code between 200 and 299 then
+      begin
+        v_body := r.content::jsonb;
+      exception when others then
+        v_body := null;
+      end;
+      if jsonb_typeof(v_body -> 'results') = 'array' then
+        perform private.apply_invite_results(v_body -> 'results');
+      end if;
+      -- Anyone the answer didn't cover: say what the website did answer
+      update public.invites
+      set status = 'failed', request_id = null,
+          error = left(case
+            when v_body ->> 'error' is not null then 'Not sent: ' || (v_body ->> 'error')
+            else 'The website answered but didn’t say what happened to this one (' || left(coalesce(r.content, ''), 200) || '). Check Resend > Emails before sending again.'
+          end, 500)
+      where request_id = r.request_id and status = 'sending';
+    elsif r.status_code between 300 and 399 then
       v_loc := coalesce(r.headers ->> 'location', r.headers ->> 'Location', '');
       if v_loc ~ '^https://[a-z0-9.-]+/api/invites$' then
         update private.settings set value = v_loc where key = 'invites_url';
@@ -1562,6 +1585,33 @@ begin
 end;
 $$;
 
+-- Still 'sending' after 30 minutes with no answer recorded: work out what happened
+create or replace function private.sweep_stuck_invites()
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_queued bigint[] := '{}';
+begin
+  -- Requests the database never managed to send out are still in pg_net's queue
+  if to_regclass('net.http_request_queue') is not null then
+    execute 'select coalesce(array_agg(id), ''{}'') from net.http_request_queue' into v_queued;
+  end if;
+  update public.invites
+  set status = 'new', claimed_at = null, request_id = null,
+      error = 'Not sent yet: the database’s web request hadn’t gone out. It will be tried again.'
+  where status = 'sending' and claimed_at < now() - interval '30 minutes'
+    and (request_id is null or request_id = any (v_queued));
+  if found then
+    update public.invite_campaign set active = false,
+      paused_reason = 'Paused: the database’s web requests aren’t going out (pg_net). In Supabase open Database > Extensions, turn pg_net off and on again, then press Start again.'
+    where active and exists (select 1 from unnest(v_queued));
+  end if;
+  update public.invites
+  set status = 'failed', request_id = null,
+      error = 'No answer came back from the website for this one, so it may or may not have gone out. Press “Check sending setup”, and look in Resend > Emails before sending again.'
+  where status = 'sending' and claimed_at < now() - interval '30 minutes';
+end;
+$$;
+
 create or replace function private.invite_tick()
 returns int language plpgsql security definer set search_path = '' as $$
 declare
@@ -1580,18 +1630,16 @@ declare
   v_secret text := private.setting('notify_secret');
 begin
   select * into c from public.invite_campaign where id = 1 for update;
-  if not found or not c.active then
+  if not found then
     return 0;
   end if;
 
-  -- Batches the website didn't report back on: look at how it answered the request
+  -- Batches still marked 'sending': look at how the website answered (runs even while paused)
   perform private.check_invite_requests();
+  perform private.sweep_stuck_invites();
   if not (select active from public.invite_campaign where id = 1) then
-    return 0;  -- that check paused sending
+    return 0;  -- paused, done, or that check paused sending
   end if;
-  -- Still no answer after 30 minutes: don't guess, let the team check Resend
-  update public.invites set status = 'failed', error = 'The website didn’t confirm this one. Check Resend before sending again.'
-  where status = 'sending' and claimed_at < now() - interval '30 minutes';
 
   -- Stop when invites bounce or get marked as spam (protects the domain's reputation)
   select count(*) filter (where sent_at > now() - interval '7 days'),
@@ -1632,8 +1680,9 @@ begin
   -- People who joined or unsubscribed since they were added
   update public.invites i set status = 'joined'
   where i.status = 'new' and exists (select 1 from public.creators cr where lower(cr.email) = i.email);
-  update public.invites i set status = 'unsubscribed'
-  where i.status = 'new' and exists (select 1 from public.email_optouts o where o.email = i.email);
+  update public.invites i set status = case o.reason when 'bounced' then 'bounced' else 'unsubscribed' end
+  from public.email_optouts o
+  where i.status = 'new' and o.email = i.email;
 
   with picked as (
     select id from public.invites where status = 'new' order by created_at limit v_batch for update skip locked
@@ -1667,16 +1716,13 @@ begin
 end;
 $$;
 
--- The website reports back after sending (it holds the same secret as the alerts)
-create or replace function public.record_invite_results(p_secret text, p_results jsonb)
+-- Apply what the website says happened to each person: [{ id, ok, error, stop, retry, resend_id }]
+create or replace function private.apply_invite_results(p_results jsonb)
 returns int language plpgsql security definer set search_path = '' as $$
 declare
   r jsonb;
   n int := 0;
 begin
-  if coalesce(p_secret, '') = '' or p_secret is distinct from private.setting('notify_secret') then
-    raise exception 'Not allowed';
-  end if;
   if jsonb_typeof(p_results) <> 'array' then
     return 0;
   end if;
@@ -1690,10 +1736,13 @@ begin
                       else 'failed' end,
         claimed_at = case when coalesce((r ->> 'retry')::boolean, false) and not coalesce((r ->> 'ok')::boolean, false) then null else claimed_at end,
         sent_at = case when (r ->> 'ok')::boolean then now() else sent_at end,
-        error = case when (r ->> 'ok')::boolean then '' else left(coalesce(r ->> 'error', 'Not sent'), 500) end,
-        resend_id = left(coalesce(r ->> 'resend_id', ''), 100)
+        error = case when (r ->> 'ok')::boolean then '' else left(coalesce(nullif(r ->> 'error', ''), 'Not sent'), 500) end,
+        resend_id = left(coalesce(r ->> 'resend_id', ''), 100),
+        request_id = null
     where id = (r ->> 'id')::uuid and status = 'sending';
-    n := n + 1;
+    if found then
+      n := n + 1;
+    end if;
   end loop;
   -- Resend refused the whole batch (e.g. domain not verified, daily quota): stop and say why
   if n > 0 and not exists (select 1 from jsonb_array_elements(p_results) x where (x ->> 'ok')::boolean)
@@ -1701,6 +1750,109 @@ begin
     update public.invite_campaign set active = false, paused_reason = left('Paused: ' || coalesce(p_results -> 0 ->> 'error', 'Resend refused the emails.'), 300);
   end if;
   return n;
+end;
+$$;
+revoke all on function private.apply_invite_results(jsonb) from public;
+
+-- Remove everyone from the invite list. Bounced addresses stay blocked so they're never emailed again.
+create or replace function public.invites_clear()
+returns int language plpgsql security definer set search_path = '' as $$
+declare
+  n int;
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can do this';
+  end if;
+  insert into public.email_optouts (email, reason)
+  select distinct email, 'bounced' from public.invites where status = 'bounced'
+  on conflict (email) do nothing;
+  delete from public.invites where id is not null;
+  get diagnostics n = row_count;
+  update public.invite_campaign set active = false,
+    paused_reason = 'The list was cleared. Add creators, then press Start.'
+  where id = 1;
+  return n;
+end;
+$$;
+revoke all on function public.invites_clear() from public, anon;
+grant execute on function public.invites_clear() to authenticated;
+
+-- "Check sending setup": the database calls the website the same way automatic sending does,
+-- and the website checks its settings, Resend and the way back to the database.
+create or replace function public.invite_selftest()
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  v_url text := private.setting('invites_url');
+  v_secret text := private.setting('notify_secret');
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can do this';
+  end if;
+  if coalesce(v_url, '') = '' or coalesce(v_secret, '') = '' then
+    return jsonb_build_object('ok', false, 'error', 'The database has no website address or notify_secret. Run supabase/creators.sql again.');
+  end if;
+  return jsonb_build_object('ok', true, 'url', v_url, 'request_id', net.http_post(
+    url     := v_url,
+    body    := jsonb_build_object('action', 'ping'),
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-notify-secret', v_secret),
+    timeout_milliseconds := 20000
+  ));
+end;
+$$;
+
+create or replace function public.invite_selftest_result(p_request bigint)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  r record;
+  v_body jsonb;
+  v_cron jsonb := null;
+  v_queue int := null;
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can do this';
+  end if;
+  -- Is the 10-minute sender scheduled, and how did its last run go?
+  begin
+    execute $q$
+      select jsonb_build_object('scheduled', true, 'active', j.active,
+        'last_status', d.status, 'last_message', left(coalesce(d.return_message, ''), 300), 'last_run', d.start_time)
+      from cron.job j
+      left join lateral (select * from cron.job_run_details x where x.jobid = j.jobid order by x.start_time desc limit 1) d on true
+      where j.jobname = 'mavan-invites'$q$ into v_cron;
+    v_cron := coalesce(v_cron, jsonb_build_object('scheduled', false));
+  exception when others then
+    v_cron := null;  -- can't read pg_cron's tables here
+  end;
+  if to_regclass('net.http_request_queue') is not null then
+    execute 'select count(*) from net.http_request_queue' into v_queue;
+  end if;
+  select status_code, content, error_msg, timed_out into r from net._http_response where id = p_request;
+  if not found then
+    return jsonb_build_object('done', false, 'cron', v_cron, 'queued', v_queue);
+  end if;
+  begin
+    v_body := r.content::jsonb;
+  exception when others then
+    v_body := null;
+  end;
+  return jsonb_build_object('done', true, 'status', r.status_code, 'body', v_body,
+    'text', left(coalesce(r.content, ''), 400), 'error', r.error_msg, 'timed_out', r.timed_out,
+    'url', private.setting('invites_url'), 'cron', v_cron, 'queued', v_queue);
+end;
+$$;
+revoke all on function public.invite_selftest() from public, anon;
+revoke all on function public.invite_selftest_result(bigint) from public, anon;
+grant execute on function public.invite_selftest() to authenticated;
+grant execute on function public.invite_selftest_result(bigint) to authenticated;
+
+-- The website reports back after sending (it holds the same secret as the alerts)
+create or replace function public.record_invite_results(p_secret text, p_results jsonb)
+returns int language plpgsql security definer set search_path = '' as $$
+begin
+  if coalesce(p_secret, '') = '' or p_secret is distinct from private.setting('notify_secret') then
+    raise exception 'Not allowed';
+  end if;
+  return private.apply_invite_results(p_results);
 end;
 $$;
 

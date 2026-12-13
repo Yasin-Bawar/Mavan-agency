@@ -409,6 +409,74 @@ You can join in 2 minutes: {join_link}`];
       return `${b(`${queued} waiting.`)} At ${rate}${warm}, that’s ${b(`${days} sending day${days === 1 ? '' : 's'}`)}: everyone has their invite by about ${b(esc(date))}.`;
     }
 
+    // "Check sending setup": what the database and the website found, in plain words
+    function checkBox() {
+      const ck = state.inviteCheck || {};
+      const items = ck.items || [];
+      const bad = items.filter((x) => !x.ok).length;
+      return `<div class="invite-check">
+          <div class="invite-check-head"><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-invite-check ${ck.running ? 'disabled' : ''}>${icon('i-shield')}${ck.running ? 'Checking… (up to 30 seconds)' : 'Check sending setup'}</button>
+          ${items.length ? `<b class="${bad ? 'is-bad' : 'is-ok'}">${bad ? `${bad} thing${bad === 1 ? '' : 's'} to fix` : 'Everything works'}</b>` : '<small>Tests the whole path automatic sending uses, without emailing anyone.</small>'}</div>
+          ${items.length ? `<ul class="check-list">${items.map((x) => `<li class="${x.ok ? 'is-ok' : 'is-bad'}">${icon(x.ok ? 'i-check' : 'i-x-circle')}<span><b>${esc(x.name)}</b><small>${esc(x.detail)}</small></span></li>`).join('')}</ul>` : ''}
+        </div>`;
+    }
+
+    function explainCheck(r, url) {
+      const items = [];
+      const cron = r && r.cron;
+      if (cron) {
+        if (!cron.scheduled) items.push({ ok: false, name: 'The 10-minute sender', detail: 'It isn’t scheduled. Run the latest supabase/creators.sql in Supabase (it turns on pg_cron and schedules it).' });
+        else if (cron.last_status === 'failed') items.push({ ok: false, name: 'The 10-minute sender', detail: `Its last run failed: ${cron.last_message || 'no reason given'}. Run the latest supabase/creators.sql again.` });
+        else items.push({ ok: true, name: 'The 10-minute sender', detail: cron.last_run ? `Scheduled. Last ran ${ago(cron.last_run)}.` : 'Scheduled.' });
+      }
+      if (!r || !r.done) {
+        items.push({ ok: false, name: 'The database can call the website', detail: `No answer came back in 30 seconds${r && r.queued ? ` and ${r.queued} request${r.queued === 1 ? ' is' : 's are'} stuck in the queue` : ''}. The database’s web requests (pg_net) don’t seem to be going out. In Supabase open Database > Extensions, turn pg_net off and on again, then check again.` });
+        return items;
+      }
+      if (r.status == null) {
+        items.push({ ok: false, name: 'The database can call the website', detail: `It couldn’t reach ${url} (${r.error || (r.timed_out ? 'timed out' : 'no answer')}). Check the site is up, then check again.` });
+        return items;
+      }
+      if (r.status === 401) {
+        items.push({ ok: false, name: 'The database can call the website', detail: 'The website refused it. NOTIFY_SECRET in Vercel must be exactly the same as notify_secret in Supabase (run: select value from private.settings where key = \'notify_secret\'). Change it in Vercel, redeploy, then check again.' });
+        return items;
+      }
+      if (r.status >= 300 && r.status < 400) {
+        items.push({ ok: false, name: 'The database can call the website', detail: `${url} redirects somewhere else. Run the latest supabase/creators.sql, then check again.` });
+        return items;
+      }
+      if (r.body && Array.isArray(r.body.checks)) return items.concat(r.body.checks);
+      if (r.status === 400) {
+        items.push({ ok: false, name: 'The website is up to date', detail: 'The website is still running an older version. Wait for Vercel to finish deploying, then check again.' });
+        return items;
+      }
+      items.push({ ok: false, name: 'The database can call the website', detail: `The website answered ${r.status}: ${r.text || 'nothing'}` });
+      return items;
+    }
+
+    async function runInviteCheck() {
+      state.inviteCheck = { running: true };
+      render();
+      const missing = (e) => /PGRST202|could not find the function/i.test(`${e.code} ${e.message}`);
+      const fail = (detail) => {
+        state.inviteCheck = { items: [{ ok: false, name: 'The database', detail }] };
+        render();
+      };
+      const start = await sb.rpc('invite_selftest');
+      if (start.error) return fail(missing(start.error) ? 'Run the latest supabase/creators.sql in Supabase first, then check again.' : friendly(start.error));
+      if (!start.data || !start.data.ok) return fail((start.data && start.data.error) || 'Couldn’t start the check.');
+      let res = null;
+      for (let i = 0; i < 15; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const got = await sb.rpc('invite_selftest_result', { p_request: start.data.request_id });
+        if (got.error) return fail(friendly(got.error));
+        res = got.data;
+        if (res && res.done) break;
+      }
+      state.inviteCheck = { items: explainCheck(res, start.data.url) };
+      render();
+    }
+
     function autoCard(ready, queued) {
       const c = state.campaign;
       const st = state.inviteStats || {};
@@ -452,6 +520,7 @@ You can join in 2 minutes: {join_link}`];
               <label class="a-check"><input type="checkbox" name="warmup" ${c.warmup ? 'checked' : ''}><span>Warm up slowly: 20 on the first day, then 10 more each day until the limit</span></label>
             </form>
             ${failed ? `<p class="offer-note">${failed} failed. <button type="button" class="link" data-retry-failed>Try failed ones again</button></p>` : ''}
+            ${checkBox()}
             <details class="vupload-more invite-tips"><summary>${icon('i-shield')}Keeping invites out of spam</summary>
               <ul class="tips">
                 <li><b>Already done for you:</b> one personal email per person with no images or tracking, a real reply-to address, a one-click unsubscribe, addresses on dead domains skipped, a slow warm-up, and sending pauses itself if invites bounce or get marked as spam.</li>
@@ -743,6 +812,7 @@ ${autoCard(ready, queued)}
             <div class="admin-tools">
               <input type="search" placeholder="Search email, name, handle, niche, city" value="${esc(state.q)}" data-q aria-label="Search invites">
               <select data-invite-filter aria-label="Filter by status">${[['all', 'Everyone'], ['ready', 'Waiting to be sent'], ['sent', 'Sent'], ['failed', 'Failed'], ['bounced', 'Bounced'], ['joined', 'Joined'], ['unsubscribed', 'Unsubscribed']].map(([v, l]) => `<option value="${v}"${v === f ? ' selected' : ''}>${l}</option>`).join('')}</select>
+              ${all.length ? `<button type="button" class="a-btn a-btn--ghost a-btn--sm" data-invites-clear>${icon('i-x-circle')}Remove everyone</button>` : ''}
             </div>
             ${shown.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Profile</th><th>Source</th><th>Status</th><th></th></tr></thead><tbody>${shown
               .slice(0, 500)
@@ -1782,6 +1852,29 @@ ${autoCard(ready, queued)}
         const { error } = await sb.from('invites').update({ status: 'new', error: '', claimed_at: null, request_id: null }).eq('status', 'failed');
         if (error) return toast(friendly(error), true);
         toast('Failed invites are back in the queue.');
+        return refresh();
+      }
+      if (t('[data-invite-check]')) return runInviteCheck();
+      if (t('[data-invites-clear]')) {
+        const count = state.invites.length;
+        const ok = await modal({
+          title: `Remove all ${count} from the invite list?`,
+          sub: 'Everyone is removed, including sent and failed ones, and automatic sending stops. Anyone whose email bounced stays blocked, so they’re never emailed again.',
+          submit: 'Remove everyone',
+          body: '',
+          onSubmit: async () => {
+            const { error } = await sb.rpc('invites_clear');
+            if (!error) return;
+            if (!/PGRST202|could not find the function/i.test(`${error.code} ${error.message}`)) throw new Error(friendly(error));
+            // The database hasn't got the new function yet: remove the rows directly
+            const del = await sb.from('invites').delete().not('id', 'is', null);
+            if (del.error) throw new Error(friendly(del.error));
+          },
+        });
+        if (!ok) return;
+        state.invites = [];
+        state.inviteFilter = 'all';
+        toast(`Removed ${count} from the list.`);
         return refresh();
       }
       if ((el = t('[data-test-send]'))) return testInvite(el);
