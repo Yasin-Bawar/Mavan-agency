@@ -570,8 +570,6 @@ def main():
         try:
             import tkinter as tk
 
-import utils.transport
-import utils.session
             r = tk.Tk()
             r.title(APP)
             r.attributes("-topmost", True)
