@@ -9,5 +9,97 @@
     "api/invites.js": {
       "maxDuration": 30
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/partners",
+      "destination": "/partners/creators/",
+      "permanent": false
+    },
+    {
+      "source": "/afg",
+      "destination": "/afg/",
+      "permanent": true
+    },
+    {
+      "source": "/industries",
+      "destination": "/industries/",
+      "permanent": true
+    },
+    {
+      "source": "/industries/barbershops",
+      "destination": "/industries/barbershops/",
+      "permanent": true
+    },
+    {
+      "source": "/industries/contractors",
+      "destination": "/industries/contractors/",
+      "permanent": true
+    },
+    {
+      "source": "/industries/dental-clinics",
+      "destination": "/industries/dental-clinics/",
+      "permanent": true
+    },
+    {
+      "source": "/industries/fitness-studios",
+      "destination": "/industries/fitness-studios/",
+      "permanent": true
+    },
+    {
+      "source": "/industries/restaurants",
+      "destination": "/industries/restaurants/",
+      "permanent": true
+    },
+    {
+      "source": "/industries/retail-shops",
+      "destination": "/industries/retail-shops/",
+      "permanent": true
+    },
+    {
+      "source": "/industries/salons-spas",
+      "destination": "/industries/salons-spas/",
+      "permanent": true
+    },
+    {
+      "source": "/partners/admin",
+      "destination": "/partners/admin/",
+      "permanent": true
+    },
+    {
+      "source": "/partners/brands",
+      "destination": "/partners/brands/",
+      "permanent": true
+    },
+    {
+      "source": "/partners/brands/review",
+      "destination": "/partners/brands/review/",
+      "permanent": true
+    },
+    {
+      "source": "/partners/creators",
+      "destination": "/partners/creators/",
+      "permanent": true
+    },
+    {
+      "source": "/partners/creators/dashboard",
+      "destination": "/partners/creators/dashboard/",
+      "permanent": true
+    },
+    {
+      "source": "/partners/creators/join",
+      "destination": "/partners/creators/join/",
+      "permanent": true
+    },
+    {
+      "source": "/partners/creators/login",
+      "destination": "/partners/creators/login/",
+      "permanent": true
+    },
+    {
+      "source": "/websites",
+      "destination": "/websites/",
+      "permanent": true
+    }
+  ]
 }
