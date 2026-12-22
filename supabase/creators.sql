@@ -1421,9 +1421,10 @@ grant execute on function public.unsubscribe_invite(uuid) to anon, authenticated
 
 
 -- ---------- Automatic invite sending ----------
--- The team presses Start once. Every 10 minutes pg_cron runs private.invite_tick(),
--- which sends a few invites through the website (POST /api/invites, action 'deliver')
--- so the day's limit is spread across business hours. A new sending domain warms up:
+-- The team presses Start once. That sends straight away, and every minute pg_cron runs
+-- private.invite_tick(), which sends everything left of today's limit at once through the
+-- website (POST /api/invites, action 'deliver'), up to 100 per request, with no gaps
+-- between emails. Sending hours and weekdays still apply. A new sending domain warms up:
 -- 20 on day one, then 10 more each day up to the limit. Sending pauses itself when too
 -- many invites bounce or people mark them as spam.
 create table if not exists public.invite_campaign (
@@ -1622,8 +1623,8 @@ declare
   v_sent   int;
   v_bounce int;
   v_spam   int;
-  v_slots  int;
   v_batch  int;
+  v_sent_now int := 0;
   v_rows   jsonb;
   v_url    text := private.setting('invites_url');
   v_req    bigint;
@@ -1639,6 +1640,11 @@ begin
   perform private.sweep_stuck_invites();
   if not (select active from public.invite_campaign where id = 1) then
     return 0;  -- paused, done, or that check paused sending
+  end if;
+  -- Everyone has been sent (or answered): say so now, not on the next sending day
+  if not exists (select 1 from public.invites where status in ('new', 'sending')) then
+    update public.invite_campaign set active = false, paused_reason = 'Done: everyone on the list has been sent an invite. Add more creators and press Start again.';
+    return 0;
   end if;
 
   -- Stop when invites bounce or get marked as spam (protects the domain's reputation)
@@ -1673,10 +1679,6 @@ begin
     return 0;
   end if;
 
-  -- Spread what's left of today's limit over the 10-minute slots left before end_hour
-  v_slots := greatest(1, ceil(extract(epoch from (date_trunc('day', v_local) + make_interval(hours => c.end_hour) - v_local)) / 600)::int);
-  v_batch := least(25, greatest(1, ceil((v_limit - v_done)::numeric / v_slots)::int));
-
   -- People who joined or unsubscribed since they were added
   update public.invites i set status = 'joined'
   where i.status = 'new' and exists (select 1 from public.creators cr where lower(cr.email) = i.email);
@@ -1684,35 +1686,43 @@ begin
   from public.email_optouts o
   where i.status = 'new' and o.email = i.email;
 
-  with picked as (
-    select id from public.invites where status = 'new' order by created_at limit v_batch for update skip locked
-  ), claimed as (
-    update public.invites i set status = 'sending', error = '', claimed_at = now()
-    from picked where i.id = picked.id
-    returning i.id, i.email, i.first_name, i.handle, i.platform, i.niche, i.city, i.source, i.token
-  )
-  select coalesce(jsonb_agg(to_jsonb(claimed)), '[]'::jsonb) into v_rows from claimed;
-
-  if jsonb_array_length(v_rows) = 0 then
-    if not exists (select 1 from public.invites where status = 'new') then
-      update public.invite_campaign set active = false, paused_reason = 'Done: everyone on the list has been sent an invite. Add more creators and press Start again.';
-    end if;
-    return 0;
-  end if;
   v_url := private.setting('invites_url');  -- the check above may have corrected it
   if coalesce(v_url, '') = '' or coalesce(v_secret, '') = '' then
-    update public.invites set status = 'new', claimed_at = null where id in (select (x ->> 'id')::uuid from jsonb_array_elements(v_rows) x);
     return 0;
   end if;
 
-  v_req := net.http_post(
-    url     := v_url,
-    body    := jsonb_build_object('action', 'deliver', 'invites', v_rows, 'template', c.template),
-    headers := jsonb_build_object('Content-Type', 'application/json', 'x-notify-secret', v_secret),
-    timeout_milliseconds := 25000
-  );
-  update public.invites set request_id = v_req where id in (select (x ->> 'id')::uuid from jsonb_array_elements(v_rows) x);
-  return jsonb_array_length(v_rows);
+  -- No spreading: send everything left of today's limit right now, back to back,
+  -- in requests of up to 100 (the most Resend takes in one batch)
+  loop
+    v_batch := least(100, v_limit - v_done);
+    exit when v_batch <= 0;
+
+    with picked as (
+      select id from public.invites where status = 'new' order by created_at limit v_batch for update skip locked
+    ), claimed as (
+      update public.invites i set status = 'sending', error = '', claimed_at = now()
+      from picked where i.id = picked.id
+      returning i.id, i.email, i.first_name, i.handle, i.platform, i.niche, i.city, i.source, i.token
+    )
+    select coalesce(jsonb_agg(to_jsonb(claimed)), '[]'::jsonb) into v_rows from claimed;
+
+    exit when jsonb_array_length(v_rows) = 0;
+
+    v_req := net.http_post(
+      url     := v_url,
+      body    := jsonb_build_object('action', 'deliver', 'invites', v_rows, 'template', c.template),
+      headers := jsonb_build_object('Content-Type', 'application/json', 'x-notify-secret', v_secret),
+      timeout_milliseconds := 55000
+    );
+    update public.invites set request_id = v_req where id in (select (x ->> 'id')::uuid from jsonb_array_elements(v_rows) x);
+    v_sent_now := v_sent_now + jsonb_array_length(v_rows);
+    v_done := v_done + jsonb_array_length(v_rows);
+  end loop;
+
+  if v_sent_now = 0 and not exists (select 1 from public.invites where status in ('new', 'sending')) then
+    update public.invite_campaign set active = false, paused_reason = 'Done: everyone on the list has been sent an invite. Add more creators and press Start again.';
+  end if;
+  return v_sent_now;
 end;
 $$;
 
@@ -1886,8 +1896,21 @@ grant execute on function public.invite_stats() to authenticated;
 grant execute on function public.record_invite_results(text, jsonb) to anon, authenticated;
 grant execute on function public.record_invite_event(text, text, text) to anon, authenticated;
 
--- Every 10 minutes (it does nothing unless sending is switched on in the admin)
-select cron.schedule('mavan-invites', '*/10 * * * *', 'select private.invite_tick()');
+-- Every minute (it does nothing unless sending is switched on in the admin)
+select cron.schedule('mavan-invites', '* * * * *', 'select private.invite_tick()');
+
+-- The admin's Start button: send right away instead of waiting for the next minute
+create or replace function public.invite_send_now()
+returns int language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can do this';
+  end if;
+  return private.invite_tick();
+end;
+$$;
+revoke all on function public.invite_send_now() from public, anon;
+grant execute on function public.invite_send_now() to authenticated;
 
 
 -- =====================================================================
@@ -2163,7 +2186,7 @@ $$;
 --    postal address, required in every invite) and make sure NOTIFY_SECRET is set (step 2).
 --    Automatic sending uses pg_cron, which this file switches on. Check it's running with:
 --
---      select jobname, schedule from cron.job;     -- shows mavan-invites, every 10 minutes
+--      select jobname, schedule from cron.job;     -- shows mavan-invites, every minute
 --
 --    Bounces and spam reports: in Resend > Webhooks add https://www.mavan.app/api/resend-webhook
 --    with the events email.bounced and email.complained, and save its signing secret in

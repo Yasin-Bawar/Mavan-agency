@@ -485,7 +485,7 @@ You can join in 2 minutes: {join_link}`];
           <p class="offer-note">Sends straight away, and counts toward today’s limit. Failed invites are only resent this way, or with “Try failed ones again”.</p>
           <div class="form-actions">
             <label class="sr-only" for="inv-batch">How many</label>
-            <select id="inv-batch" data-batch>${[10, 25, 50].map((x) => `<option value="${x}"${x === 10 ? ' selected' : ''}>${x} now</option>`).join('')}</select>
+            <select id="inv-batch" data-batch>${[10, 25, 50, 100].map((x) => `<option value="${x}"${x === 100 ? ' selected' : ''}>${x} now</option>`).join('')}</select>
             <button type="button" class="a-btn a-btn--ghost" data-send-invites ${ready && !state.inviteBusy ? '' : 'disabled'}>${icon('i-arrow')}Send now</button>
           </div></details>`;
       if (!c) {
@@ -496,7 +496,7 @@ You can join in 2 minutes: {join_link}`];
       const when = `${c.weekdays_only ? 'Monday to Friday' : 'Every day'}, ${hourLabel(c.start_hour)}–${hourLabel(c.end_hour)} ${esc(zone)} time`;
       const done = !c.active && /^Done/.test(c.paused_reason || '');
       const status = c.active
-        ? `<div class="auto-status auto-status--on"><span class="auto-dot"></span><div><b>Sending automatically</b><small>Today: ${st.today_sent ?? 0} of ${st.today_limit ?? c.daily_limit} sent. ${when}, a few every 10 minutes. You can close this page.</small></div></div>`
+        ? `<div class="auto-status auto-status--on"><span class="auto-dot"></span><div><b>Sending automatically</b><small>Today: ${st.today_sent ?? 0} of ${st.today_limit ?? c.daily_limit} sent. ${when}. They go out right away, one after another, and new ones are picked up every minute. You can close this page.</small></div></div>`
         : done
           ? `<div class="auto-status auto-status--done">${icon('i-check')}<div><b>All sent</b><small>${esc(c.paused_reason)}</small></div></div>`
           : c.paused_reason
@@ -1765,8 +1765,12 @@ ${autoCard(ready, queued)}
         },
       });
       if (!ok) return;
+      // Send straight away instead of waiting for the scheduler
+      const now = await sb.rpc('invite_send_now');
       await refresh();
-      toast('Sending is on. The first invites go out within 10 minutes (during your sending hours).');
+      if (now.error) toast('Sending is on. The first invites go out within a minute (during your sending hours).');
+      else if (now.data > 0) toast(`Sending is on: ${now.data} invite${now.data === 1 ? '' : 's'} going out now.`);
+      else toast('Sending is on. Nothing goes out right now: check your sending hours and today’s limit.');
     }
 
     let tplTimer = 0;
