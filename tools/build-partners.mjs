@@ -1413,6 +1413,7 @@ const appPage = ({ kind }) => {
         ['opportunities', 'i-sparkle', 'Opportunities', true],
         ['earnings', 'i-wallet', 'Earnings', false],
         ['profile', 'i-user', 'Profile', false],
+        ['platforms', 'i-layers', 'Platforms', false],
         ['settings', 'i-gear', 'Settings', false],
       ];
   const meta = isAdmin

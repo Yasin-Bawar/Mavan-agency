@@ -299,6 +299,7 @@
     opportunities: ['Opportunities', 'Open briefs and news from Mavan.'],
     earnings: ['Earnings', 'What you’ve been paid and what’s on its way.'],
     profile: ['Profile', 'This is what we use to match you with brands.'],
+    platforms: ['Platforms', 'Every platform you post on, with your follower counts. We use all of them to match you with brands.'],
     settings: ['Settings', 'Email alerts and your password.'],
     deal: ['Offer', ''],
   };
@@ -698,7 +699,7 @@
             <div class="form-grid">
               <div class="field"><label for="p-name">Full name</label><input id="p-name" name="full_name" maxlength="120" value="${esc(me.full_name)}" required></div>
               <div class="field"><label for="p-email">Email</label><input id="p-email" value="${esc(me.email)}" disabled><small class="hint">To change your email, contact us.</small></div>
-              <div class="field"><label for="p-platform">Main platform</label><select id="p-platform" name="platform"><option value="">Choose one</option>${opt(PLATFORMS, me.platform)}</select></div>
+              <div class="field"><label for="p-platform">Main platform</label><select id="p-platform" name="platform"><option value="">Choose one</option>${opt(PLATFORMS, me.platform)}</select><small class="hint">Post on more than one platform? <a href="#platforms">Add your other platforms</a></small></div>
               <div class="field"><label for="p-link">Profile link</label><input id="p-link" name="profile_url" type="url" maxlength="300" value="${esc(me.profile_url)}" placeholder="https://"></div>
               <div class="field"><label for="p-aud">Audience size</label><select id="p-aud" name="audience"><option value="">Choose one</option>${opt(AUDIENCES, me.audience)}</select></div>
               <div class="field"><label for="p-niche">Niche</label><select id="p-niche" name="niche"><option value="">Choose one</option>${opt(NICHES, me.niche)}</select></div>
@@ -714,12 +715,25 @@
             <div class="a-msg a-msg--bad" data-error role="alert" hidden style="margin-top:16px"></div>
             <div class="form-actions"><button class="a-btn a-btn--accent" type="submit">Save profile</button></div>
           </form></section>
-          ${state.socialsMissing ? '' : `<section class="card" data-socials-card>
+`;
+      },
+
+      platforms() {
+        const me = state.me;
+        const link = safeUrl(me.profile_url);
+        return `<section class="card">
+            <div class="card-head"><h2>Main platform</h2><a class="a-btn a-btn--ghost a-btn--sm" href="#profile">Change</a></div>
+            <p class="platform-main"><b>${esc(me.platform || 'Not set yet')}</b>${me.audience ? ` · ${esc(me.audience)} audience` : ''}${link ? `<br><a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${esc(me.profile_url.replace(/^https?:\/\//, ''))}</a>` : ''}</p>
+          </section>
+          <section class="card" data-socials-card>
             <div class="card-head"><h2>Your other platforms</h2></div>
-            <p class="offer-note">Post on more than one platform? Add each profile with its follower count, so we can match you with brands on every platform you use. Your main platform is set above.</p>
+            ${state.socialsMissing
+              ? `<p class="offer-note">Adding more platforms isn’t switched on yet. Please check back soon, or email your other profiles to <a href="mailto:hello@mavan.app">hello@mavan.app</a> and we’ll add them for you.</p>`
+              : `<p class="offer-note">Add every other profile you post on, with its follower count. Brands looking for creators on any of these platforms can then be matched with you.</p>
             <div class="social-saved" data-social-saved>${state.socials.map((x) => socialRow(x, true)).join('')}</div>
-            <button type="button" class="social-add" data-social-add>${icon('i-plus')}Add a platform</button>
-          </section>`}`;
+            ${state.socials.length ? '' : '<p class="offer-note" data-social-empty>No other platforms yet.</p>'}
+            <button type="button" class="social-add" data-social-add>${icon('i-plus')}Add a platform</button>`}
+          </section>`;
       },
 
       settings() {
@@ -887,6 +901,8 @@
         if (!box) return;
         if ($$('[data-social-row]', box).length >= 12) return toast('You can add up to 12 profiles.', true);
         box.insertAdjacentHTML('beforeend', socialRow({}, true));
+        const none = $('[data-social-empty]');
+        if (none) none.remove();
         $('[data-social-row]:last-child [data-s="platform"]', box).focus();
         return;
       }

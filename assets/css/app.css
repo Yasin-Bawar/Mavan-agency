@@ -850,3 +850,5 @@ a.a-stat:hover { border-color: rgba(255, 90, 31, 0.4); transform: translateY(-2p
   .social-row > .social-remove, .social-row > .social-actions { grid-column: 1 / -1; order: 4; justify-self: end; }
 }
 .creator-others a { color: var(--accent-ink); }
+.platform-main { margin: 0; line-height: 1.7; }
+.platform-main a { color: var(--accent-ink); }
