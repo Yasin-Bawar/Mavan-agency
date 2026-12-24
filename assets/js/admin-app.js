@@ -53,7 +53,7 @@
   const BRAND_TEMPLATE = {
     sender: 'The Mavan team',
     subject: 'Creators for {company|your brand}?',
-    body: `Hi {first_name|there},
+    body: `Hi there,
 
 I came across {company|your business} and think local creators could do great things for it.
 
@@ -112,7 +112,13 @@ You can join in 2 minutes: {join_link}`];
   };
   const TEMPLATES = { creator: INVITE_TEMPLATE, brand: BRAND_TEMPLATE };
   const TPL_KEYS = { creator: 'mavan.inviteTemplate', brand: 'mavan.brandInviteTemplate' };
-  const tidyTpl = (t, kind) => (kind === 'brand' ? { ...BRAND_TEMPLATE, ...t } : freshen({ ...INVITE_TEMPLATE, ...t }));
+  // Brand invites always open with "Hi there," (same as brandGreeting in lib/invites.js)
+  const brandGreeting = (body) => String(body ?? '').replace(/^(\s*(?:hi|hello|hey|dear))\s+\{first_name(?:\|[^{}]*)?\}/i, '$1 there');
+  const tidyTpl = (t, kind) => {
+    if (kind !== 'brand') return freshen({ ...INVITE_TEMPLATE, ...t });
+    const o = { ...BRAND_TEMPLATE, ...t };
+    return { ...o, body: brandGreeting(o.body) };
+  };
   const loadTpl = (kind = 'creator') => {
     try {
       const t = JSON.parse(localStorage.getItem(TPL_KEYS[kind]) || 'null');
@@ -900,7 +906,7 @@ You can join in 2 minutes: {join_link}`];
                 <div class="field"><label for="tpl-subject">Subject</label><input id="tpl-subject" name="subject" maxlength="160" value="${esc(t.subject)}"></div>
                 <div class="field"><label for="tpl-body">Message</label><textarea id="tpl-body" name="body" rows="11" maxlength="4000">${esc(t.body)}</textarea>
                   <small class="hint">${brand
-                    ? 'Personalise with {first_name}, {company}, {industry}, {city}, {website}. Add a fallback for blanks like {company|your brand}. {join_link} becomes www.mavan.app/partners/brands/.'
+                    ? 'Every brand email opens with “Hi there,”. Personalise the rest with {company}, {industry}, {city}, {website}. Add a fallback for blanks like {company|your brand}. {join_link} becomes www.mavan.app/partners/brands/.'
                     : 'Personalise with {first_name}, {handle}, {platform}, {niche}, {city}. Add a fallback for blanks like {first_name|there}. {join_link} becomes www.mavan.app/partners/creators/.'} Your postal address and an unsubscribe link are added at the bottom automatically.</small></div>
                 <div class="form-actions"><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-preview>${icon('i-eye')}Preview</button><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-test-send>${icon('i-mail')}Send me a test</button><small class="hint" data-tpl-saved aria-live="polite"></small></div>
               </form>
