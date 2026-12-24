@@ -15,6 +15,37 @@
   const NICHES = ['Food & drink', 'Beauty & skincare', 'Fitness & health', 'Fashion', 'Home & living', 'Travel', 'Tech & gaming', 'Family & parenting', 'Local businesses', 'Lifestyle', 'Other'];
   const PLATFORMS = ['Instagram', 'TikTok', 'YouTube', 'Facebook', 'Other'];
   const AUDIENCES = ['Under 5K', '5K–20K', '20K–100K', '100K+'];
+  // Other social profiles: same list as the creator_socials table in creators.sql
+  const SOCIAL_PLATFORMS = ['Instagram', 'TikTok', 'YouTube', 'Facebook', 'X', 'Snapchat', 'Pinterest', 'LinkedIn', 'Twitch', 'Other'];
+  const MAX_SOCIALS = 10;
+  let socialSeq = 0;
+  /** One profile row. saved: a dashboard row with Save / Remove; otherwise a sign-up row with Remove. */
+  function socialRow(v = {}, saved = false) {
+    socialSeq += 1;
+    const k = socialSeq;
+    const opts = [`<option value="">Choose</option>`, ...SOCIAL_PLATFORMS.map((p) => `<option${p === v.platform ? ' selected' : ''}>${p}</option>`)].join('');
+    return `<div class="social-row" data-social-row${v.id ? ` data-social-id="${esc(v.id)}"` : ''}>
+      <div class="field"><label for="sp-${k}">Platform</label><select id="sp-${k}" data-s="platform">${opts}</select></div>
+      <div class="field field-url"><label for="su-${k}">Profile link</label><input id="su-${k}" data-s="url" type="url" inputmode="url" maxlength="300" placeholder="https://facebook.com/yourpage" value="${esc(v.url || '')}"></div>
+      <div class="field"><label for="sf-${k}">Followers <span class="opt">(optional)</span></label><input id="sf-${k}" data-s="followers" type="text" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="e.g. 12,000" value="${v.followers != null && v.followers !== '' ? Number(v.followers).toLocaleString('en-US') : ''}"></div>
+      ${saved
+        ? `<div class="social-actions"><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-social-save>Save</button><button type="button" class="social-remove" data-social-remove aria-label="Remove this profile">${icon('i-x-circle')}</button></div>`
+        : `<button type="button" class="social-remove" data-social-remove aria-label="Remove this platform">${icon('i-x-circle')}</button>`}
+    </div>`;
+  }
+  /** Read one row: { platform, url, followers } or { error }. An empty row gives null. */
+  function readSocial(row) {
+    const get = (n) => String(($(`[data-s="${n}"]`, row) || {}).value || '').trim();
+    let url = get('url');
+    const platform = get('platform');
+    const f = get('followers').replace(/[,\s]/g, '');
+    if (!url && !platform && !f) return null;
+    if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+    if (!platform) return { error: 'Choose the platform for each profile you added.', el: $('[data-s="platform"]', row) };
+    if (!url || !safeUrl(url) || !url.includes('.')) return { error: 'Add a link for each profile you added (or remove the empty one).', el: $('[data-s="url"]', row) };
+    if (f && !/^\d{1,10}$/.test(f)) return { error: 'Followers should be a number, like 12000.', el: $('[data-s="followers"]', row) };
+    return { platform, url: url.slice(0, 300), followers: f ? Math.min(Number(f), 2e9) : null };
+  }
 
   /* =====================================================================
      Sign up
@@ -38,10 +69,34 @@
       if (f) f.classList.toggle('has-error', !!msg);
     };
 
+    const socialList = $('[data-social-list]', form);
+    form.addEventListener('click', (e) => {
+      if (e.target.closest('[data-social-add]')) {
+        if (!socialList || $$('[data-social-row]', socialList).length >= MAX_SOCIALS) return toast(`You can add up to ${MAX_SOCIALS} more platforms.`, true);
+        socialList.insertAdjacentHTML('beforeend', socialRow());
+        $('[data-social-row]:last-child [data-s="platform"]', socialList).focus();
+        return;
+      }
+      const rm = e.target.closest('[data-social-remove]');
+      if (rm) rm.closest('[data-social-row]').remove();
+    });
+
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       showError(errBox, '');
       const d = Object.fromEntries(new FormData(form));
+      // Other platforms (optional)
+      const socials = [];
+      for (const row of socialList ? $$('[data-social-row]', socialList) : []) {
+        const s = readSocial(row);
+        if (!s) continue;
+        if (s.error) {
+          showError(errBox, s.error);
+          s.el && s.el.focus();
+          return;
+        }
+        socials.push(s);
+      }
       const v = {
         full_name: String(d.full_name || '').trim(),
         email: String(d.email || '').trim(),
@@ -91,6 +146,7 @@
               page: 'partners-creators',
               message: 'Creator sign-up from the join page (dashboard not switched on yet).',
               details: { 'Main platform': v.platform, 'Profile link': v.profile_url, 'Audience size': v.audience, Niche: v.niche, 'Based in': v.city },
+              ...(socials.length ? { message: `Creator sign-up from the join page (dashboard not switched on yet).\n\nOther platforms:\n${socials.map((x) => `${x.platform}: ${x.url}${x.followers != null ? ` (${x.followers} followers)` : ''}`).join('\n')}` } : {}),
               website: d.website || '',
               elapsed: Date.now() - startedAt,
             }),
@@ -105,7 +161,7 @@
           password: v.password,
           options: {
             emailRedirectTo: DASH,
-            data: { role: 'creator', full_name: v.full_name, platform: v.platform, profile_url: v.profile_url, audience: v.audience, niche: v.niche, city: v.city },
+            data: { role: 'creator', full_name: v.full_name, platform: v.platform, profile_url: v.profile_url, audience: v.audience, niche: v.niche, city: v.city, socials },
           },
         });
         if (error) throw error;
@@ -269,10 +325,10 @@
     if (!sess.session) return location.replace(LOGIN);
     const user = sess.session.user;
 
-    const state = { me: null, deals: [], items: [], subs: [], msgs: [], posts: [], interests: new Set(), loadedAt: 0 };
+    const state = { me: null, deals: [], items: [], subs: [], msgs: [], posts: [], interests: new Set(), socials: [], socialsMissing: false, loadedAt: 0 };
 
     async function load() {
-      const [me, deals, items, subs, msgs, posts, ints] = await Promise.all([
+      const [me, deals, items, subs, msgs, posts, ints, socials] = await Promise.all([
         sb.from('creators').select('*').eq('id', user.id).maybeSingle(),
         sb.from('deals').select('*').order('created_at', { ascending: false }),
         sb.from('deal_items').select('*').order('position'),
@@ -280,6 +336,8 @@
         sb.from('deal_messages').select('*').order('created_at'),
         sb.from('posts').select('*').order('created_at', { ascending: false }),
         sb.from('interests').select('post_id'),
+        // Other platforms need the latest creators.sql; the rest works without it
+        sb.from('creator_socials').select('*').eq('creator_id', user.id).order('created_at'),
       ]);
       if (me.error) throw me.error;
       state.me = me.data;
@@ -289,6 +347,8 @@
       state.msgs = msgs.data || [];
       state.posts = posts.data || [];
       state.interests = new Set((ints.data || []).map((r) => r.post_id));
+      state.socialsMissing = !!socials.error;
+      state.socials = socials.data || [];
       state.loadedAt = Date.now();
     }
 
@@ -653,7 +713,13 @@
             </div>
             <div class="a-msg a-msg--bad" data-error role="alert" hidden style="margin-top:16px"></div>
             <div class="form-actions"><button class="a-btn a-btn--accent" type="submit">Save profile</button></div>
-          </form></section>`;
+          </form></section>
+          ${state.socialsMissing ? '' : `<section class="card" data-socials-card>
+            <div class="card-head"><h2>Your other platforms</h2></div>
+            <p class="offer-note">Post on more than one platform? Add each profile with its follower count, so we can match you with brands on every platform you use. Your main platform is set above.</p>
+            <div class="social-saved" data-social-saved>${state.socials.map((x) => socialRow(x, true)).join('')}</div>
+            <button type="button" class="social-add" data-social-add>${icon('i-plus')}Add a platform</button>
+          </section>`}`;
       },
 
       settings() {
@@ -816,6 +882,48 @@
     }
 
     $('#view').addEventListener('click', async (e) => {
+      if (e.target.closest('[data-social-add]')) {
+        const box = $('[data-social-saved]');
+        if (!box) return;
+        if ($$('[data-social-row]', box).length >= 12) return toast('You can add up to 12 profiles.', true);
+        box.insertAdjacentHTML('beforeend', socialRow({}, true));
+        $('[data-social-row]:last-child [data-s="platform"]', box).focus();
+        return;
+      }
+      const sSave = e.target.closest('[data-social-save]');
+      if (sSave) {
+        const row = sSave.closest('[data-social-row]');
+        const v = readSocial(row);
+        if (!v) return toast('Add the platform and the link first.', true);
+        if (v.error) {
+          v.el && v.el.focus();
+          return toast(v.error, true);
+        }
+        busy(sSave, true);
+        const id = row.dataset.socialId;
+        const q = id ? sb.from('creator_socials').update(v).eq('id', id).select().single() : sb.from('creator_socials').insert({ ...v, creator_id: user.id }).select().single();
+        const { data, error } = await q;
+        busy(sSave, false);
+        if (error) return toast(/duplicate|unique/i.test(error.message) ? 'You’ve already added that link.' : friendly(error), true);
+        row.dataset.socialId = data.id;
+        state.socials = [...state.socials.filter((x) => x.id !== data.id), data];
+        toast(id ? 'Profile updated.' : `${data.platform} added.`);
+        return;
+      }
+      const sRm = e.target.closest('[data-social-remove]');
+      if (sRm && sRm.closest('[data-social-saved]')) {
+        const row = sRm.closest('[data-social-row]');
+        const id = row.dataset.socialId;
+        if (id) {
+          if (!window.confirm('Remove this profile?')) return;
+          const { error } = await sb.from('creator_socials').delete().eq('id', id);
+          if (error) return toast(friendly(error), true);
+          state.socials = state.socials.filter((x) => x.id !== id);
+          toast('Profile removed.');
+        }
+        row.remove();
+        return;
+      }
       const more = e.target.closest('[data-more]');
       if (more) {
         more.previousElementSibling.classList.remove('is-clamped');

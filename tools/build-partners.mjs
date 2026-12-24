@@ -1248,6 +1248,11 @@ ${authSide(base, 'Paid brand deals, <em>without the chasing.</em>', [
               <legend>Audience size</legend>
               ${chipRadios('audience', ['Under 5K', '5K–20K', '20K–100K', '100K+'], true)}
             </fieldset>
+            <div class="social-more" data-socials>
+              <p class="social-more-head"><b>Other platforms</b> <span class="opt">(optional)</span><small>Post on more than one platform? Add each one with its follower count, so brands see your full reach.</small></p>
+              <div class="social-list" data-social-list></div>
+              <button type="button" class="social-add" data-social-add>${icon('i-plus')}Add another platform</button>
+            </div>
             <div class="field-row">
               <div class="field">
                 <label for="j-niche">Your niche</label>

@@ -376,6 +376,19 @@ begin
       left(coalesce(m ->> 'city', ''), 80)
     )
     on conflict (id) do nothing;
+    -- Other platforms they added on the sign-up form
+    begin
+      insert into public.creator_socials (creator_id, platform, url, followers)
+      select new.id, x ->> 'platform', left(x ->> 'url', 300),
+             case when coalesce(x ->> 'followers', '') ~ '^[0-9]{1,10}$' then least((x ->> 'followers')::bigint, 2000000000)::int end
+      from jsonb_array_elements(case when jsonb_typeof(m -> 'socials') = 'array' then m -> 'socials' else '[]'::jsonb end) with ordinality as t(x, n)
+      where n <= 10
+        and x ->> 'platform' in ('Instagram', 'TikTok', 'YouTube', 'Facebook', 'X', 'Snapchat', 'Pinterest', 'LinkedIn', 'Twitch', 'Other')
+        and coalesce(x ->> 'url', '') ~* '^https?://[^[:space:]]+[.][^[:space:]]+$'
+      on conflict do nothing;
+    exception when others then
+      null;  -- a bad extra profile never stops the sign-up
+    end;
     update public.invites set status = 'joined', updated_at = now()
     where email = lower(new.email) and status <> 'unsubscribed';
   end if;
@@ -1006,6 +1019,8 @@ begin
     'creators', coalesce((select jsonb_agg(jsonb_build_object(
         'id', cr.id, 'niche', cr.niche, 'platform', cr.platform, 'audience', cr.audience, 'city', cr.city,
         'bio', cr.bio, 'rates', cr.rates,
+        'socials', (select coalesce(jsonb_agg(jsonb_build_object('platform', so.platform, 'followers', so.followers) order by so.followers desc nulls last), '[]'::jsonb)
+                      from public.creator_socials so where so.creator_id = cr.id),
         'rating', n.rating, 'tags', coalesce(n.tags, '{}'), 'followers', n.followers, 'avg_views', n.avg_views,
         'team_notes', coalesce(n.notes, ''),
         'completed', (select count(*) from public.deals x where x.creator_id = cr.id and x.status in ('completed', 'paid')),
@@ -1167,6 +1182,43 @@ create policy "creators: edit own, admin edits all" on public.creators
   for update to authenticated
   using (id = auth.uid() or public.is_admin())
   with check (id = auth.uid() or public.is_admin());
+
+-- ---------- creators: other social profiles ----------
+-- Many creators post on several platforms. The main one stays on creators.platform /
+-- profile_url; every other profile (with its follower count) is a row here.
+create table if not exists public.creator_socials (
+  id          uuid primary key default gen_random_uuid(),
+  creator_id  uuid not null references public.creators (id) on delete cascade,
+  platform    text not null check (platform in ('Instagram', 'TikTok', 'YouTube', 'Facebook', 'X', 'Snapchat', 'Pinterest', 'LinkedIn', 'Twitch', 'Other')),
+  url         text not null check (char_length(url) between 8 and 300 and url ~* '^https?://[^[:space:]]+[.][^[:space:]]+$'),
+  followers   int check (followers is null or followers between 0 and 2000000000),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  unique (creator_id, url)
+);
+create index if not exists creator_socials_creator on public.creator_socials (creator_id);
+
+create or replace function private.creator_socials_before_write()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  new.updated_at := now();
+  if tg_op = 'INSERT' and (select count(*) from public.creator_socials where creator_id = new.creator_id) >= 12 then
+    raise exception 'You can add up to 12 profiles.';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists creator_socials_before_write on public.creator_socials;
+create trigger creator_socials_before_write before insert or update on public.creator_socials
+  for each row execute function private.creator_socials_before_write();
+
+alter table public.creator_socials enable row level security;
+drop policy if exists "creator socials: own or admin" on public.creator_socials;
+create policy "creator socials: own or admin" on public.creator_socials for all to authenticated
+  using (creator_id = auth.uid() or public.is_admin())
+  with check (creator_id = auth.uid() or public.is_admin());
+revoke all on public.creator_socials from anon;
+grant select, insert, update, delete on public.creator_socials to authenticated;
 
 drop policy if exists "admins: see own row" on public.admins;
 create policy "admins: see own row" on public.admins

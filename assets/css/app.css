@@ -825,3 +825,28 @@ a.a-stat:hover { border-color: rgba(255, 90, 31, 0.4); transform: translateY(-2p
 .check-list .is-ok > svg { color: var(--ok); }
 .check-list .is-bad > svg { color: var(--bad); }
 .check-list small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Creators: other social profiles (sign-up form and dashboard) */
+.social-more { display: grid; gap: 10px; }
+.social-more-head { margin: 0; font-size: 15px; }
+.social-more-head small { display: block; color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+.social-list { display: grid; gap: 10px; }
+.social-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) minmax(90px, 1fr) auto; gap: 8px; align-items: end; }
+.social-row .field { margin: 0; }
+.social-row label { font-size: 12.5px; }
+.social-row .social-remove { height: 44px; width: 44px; flex: none; display: grid; place-items: center; border-radius: 12px; color: var(--muted); background: transparent; border: 1px solid var(--app-line); cursor: pointer; }
+.social-row .social-remove:hover { color: var(--bad); border-color: var(--bad); }
+.social-add { justify-self: start; display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 4px 0; color: var(--accent-ink, #c2410c); font: inherit; font-weight: 600; cursor: pointer; }
+.social-add svg { width: 16px; height: 16px; }
+.social-saved { display: grid; gap: 10px; }
+.social-saved .social-row { padding: 12px; border: 1px solid var(--app-line); border-radius: 14px; background: var(--app-bg); }
+.social-actions { display: flex; gap: 8px; }
+.social-actions { align-items: center; }
+@media (max-width: 640px) {
+  .social-row { grid-template-columns: 1fr 1fr; }
+  .social-row > .field:first-child { order: 1; }
+  .social-row > .field:nth-child(3) { order: 2; }
+  .social-row .field-url { grid-column: 1 / -1; order: 3; }
+  .social-row > .social-remove, .social-row > .social-actions { grid-column: 1 / -1; order: 4; justify-self: end; }
+}
+.creator-others a { color: var(--accent-ink); }

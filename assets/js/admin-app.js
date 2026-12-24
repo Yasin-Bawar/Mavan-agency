@@ -352,7 +352,7 @@ You can join in 2 minutes: {join_link}`];
 
     const user = sess.session.user;
     const state = {
-      creators: [], notes: [], brands: [], jobs: [], matches: [], deals: [], items: [], subs: [], msgs: [], posts: [], interests: [], invites: [],
+      creators: [], notes: [], brands: [], socials: [], jobs: [], matches: [], deals: [], items: [], subs: [], msgs: [], posts: [], interests: [], invites: [],
       q: '', filter: 'all', matchInfo: {}, inviteFilter: 'all', tpl: loadTpl('creator'), inviteBusy: false, campaign: null, inviteStats: null,
       // Creator and brand invites share one list (each row has a kind), with a campaign, email and stats each
       ik: 'creator', allInvites: [], tpls: { creator: loadTpl('creator'), brand: loadTpl('brand') }, campaigns: {}, statsByKind: {}, tplEditedBy: {},
@@ -384,6 +384,9 @@ You can join in 2 minutes: {join_link}`];
       [state.creators, state.notes, state.brands, state.jobs, state.matches, state.deals, state.items, state.subs, state.msgs, state.posts, state.interests, state.invites] = res.map((r) => r.data || []);
       state.invitesMissing = !!res[11].missing;
       state.allInvites = state.invites;
+      // Creators' other platforms (needs the latest creators.sql; skipped if it isn't there yet)
+      const socials = await sb.from('creator_socials').select('*').order('followers', { ascending: false, nullsFirst: false });
+      state.socials = socials.error ? [] : socials.data || [];
       await loadChats();
       // Automatic sending (needs the latest creators.sql too): row 1 sends creators, row 2 brands
       if (!state.invitesMissing) {
@@ -414,6 +417,10 @@ You can join in 2 minutes: {join_link}`];
       state.inviteStats = state.statsByKind[state.ik] || null;
     }
     const campId = () => (state.ik === 'brand' ? 2 : 1);
+    // "Facebook 250K · TikTok": a creator's other platforms, biggest first
+    const shortNum = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
+    const othersOf = (id) => state.socials.filter((x) => x.creator_id === id);
+    const othersLine = (id) => othersOf(id).map((x) => `<a href="${esc(safeUrl(x.url) || '#')}" target="_blank" rel="noopener noreferrer">${esc(x.platform)}${Number(x.followers) > 0 ? ` ${shortNum(Number(x.followers))}` : ''}</a>`).join(' · ');
     const setTpl = (t) => {
       state.tpl = t;
       state.tpls[state.ik] = t;
@@ -795,7 +802,7 @@ You can join in 2 minutes: {join_link}`];
                 const done = state.deals.filter((d) => d.creator_id === c.id && ['completed', 'paid'].includes(d.status)).length;
                 return `<tr data-creator="${esc(c.id)}">
                   <td>${who(c)}</td>
-                  <td>${esc(c.platform || '-')} · ${esc(c.audience || '?')}${link ? `<small><a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-ink)">Profile ↗</a></small>` : ''}</td>
+                  <td>${esc(c.platform || '-')} · ${esc(c.audience || '?')}${link ? `<small><a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-ink)">Profile ↗</a></small>` : ''}${othersOf(c.id).length ? `<small class="creator-others">Also: ${othersLine(c.id)}</small>` : ''}</td>
                   <td>${esc(c.niche || '-')}<small>${esc(c.city)}</small></td>
                   <td>${stars(note.rating) || '<small>Not rated</small>'}<small>${done} done${(note.tags || []).length ? ` · ${esc(note.tags.join(', '))}` : ''}</small></td>
                   <td><select data-creator-status aria-label="Status">${Object.entries(CREATOR_STATUS).map(([v, [t]]) => `<option value="${v}"${v === c.status ? ' selected' : ''}>${t}</option>`).join('')}</select><small>Joined ${esc(fmtDate(c.created_at))}</small></td>
@@ -1047,7 +1054,7 @@ ${autoCard(ready, queued)}
                               <label class="match-pick"><input type="checkbox" name="pick" value="${esc(c.id)}"${k < want ? ' checked' : ''}><span class="sr-only">Pick ${esc(c.full_name)}</span></label>
                               <div class="match-score" style="--s:${x.score}"><b>${x.score}</b></div>
                               <div class="match-main">
-                                <div class="match-who"><b>${esc(c.full_name || c.email)}</b>${stars(note.rating)}<small>${esc([c.niche, `${c.platform} ${c.audience}`.trim(), c.city].filter(Boolean).join(' · '))}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Profile ↗</a>` : ''}</small></div>
+                                <div class="match-who"><b>${esc(c.full_name || c.email)}</b>${stars(note.rating)}<small>${esc([c.niche, `${c.platform} ${c.audience}`.trim(), c.city].filter(Boolean).join(' · '))}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Profile ↗</a>` : ''}${othersOf(c.id).length ? `<br>Also: ${othersLine(c.id)}` : ''}</small></div>
                                 <p>${esc(x.reasons)}</p>
                                 ${x.angle ? `<p class="match-angle">${icon('i-sparkle')}<span><b>Idea:</b> ${esc(x.angle)}</span></p>` : ''}
                                 ${x.concerns ? `<p class="match-concern">${icon('i-x-circle')}<span>${esc(x.concerns)}</span></p>` : ''}
