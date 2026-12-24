@@ -29,7 +29,8 @@
     deals: ['Offers', 'Every offer and where it stands.'],
     payouts: ['Payouts', 'Approved work to pay, and what you’ve paid.'],
     posts: ['Opportunities', 'Open briefs and updates every creator sees.'],
-    invites: ['Invites', 'Import your list and Mavan emails each creator a personal invite, a few at a time, every working day.'],
+    invites: ['Creator invites', 'Import your list and Mavan emails each creator a personal invite to join.'],
+    brandinvites: ['Brand invites', 'Import your list of businesses and Mavan emails each one a personal pitch for creator campaigns.'],
     chat: ['Chat', 'Live chats from the website. New messages show up here straight away.'],
   };
   const CHAT_TOPICS = { websites: 'Websites & software', brand: 'Brand', creator: 'Creator', other: 'Other' };
@@ -46,6 +47,24 @@
   ];
   const hourLabel = (h) => `${String(h % 24).padStart(2, '0')}:00`;
   const SOURCES = { profile: 'Public on their social profile', website: 'Listed on their website', shared: 'They gave it to us' };
+  const BRAND_SOURCES = { website: 'Listed on their business website', profile: 'Public on their social profile', shared: 'They gave it to us' };
+  const sourcesFor = (kind) => (kind === 'brand' ? BRAND_SOURCES : SOURCES);
+  // Keep in step with BRAND_TEMPLATE in lib/invites.js
+  const BRAND_TEMPLATE = {
+    sender: 'The Mavan team',
+    subject: 'Creators for {company|your brand}?',
+    body: `Hi {first_name|there},
+
+I came across {company|your business} and think local creators could do great things for it.
+
+I'm reaching out from Mavan Creator Partnerships, based in Hamilton, Ontario, Canada. We match brands with Canadian content creators who make Reels, TikToks and Stories that get people talking. You tell us your goal and budget, we find the right creators, write a clear brief and handle the back-and-forth.
+
+You approve every creator before anything starts. There's no sign-up fee or monthly retainer: we only earn a commission when a deal goes ahead.
+
+Would it help if I sent over a few creators who'd be a good fit for {company|your brand}? You can see how it works here: {join_link}
+
+Or just reply to this email. I read every reply.`,
+  };
   // Keep in step with DEFAULT_TEMPLATE in lib/invites.js
   const INVITE_TEMPLATE = {
     sender: 'The Mavan team',
@@ -91,18 +110,20 @@ You can join in 2 minutes: {join_link}`];
       body: OLD_BODIES.some((x) => same(x, body)) ? INVITE_TEMPLATE.body : body,
     };
   };
-  const TPL_KEY = 'mavan.inviteTemplate';
-  const loadTpl = () => {
+  const TEMPLATES = { creator: INVITE_TEMPLATE, brand: BRAND_TEMPLATE };
+  const TPL_KEYS = { creator: 'mavan.inviteTemplate', brand: 'mavan.brandInviteTemplate' };
+  const tidyTpl = (t, kind) => (kind === 'brand' ? { ...BRAND_TEMPLATE, ...t } : freshen({ ...INVITE_TEMPLATE, ...t }));
+  const loadTpl = (kind = 'creator') => {
     try {
-      const t = JSON.parse(localStorage.getItem(TPL_KEY) || 'null');
-      return t && t.body ? freshen({ ...INVITE_TEMPLATE, ...t }) : { ...INVITE_TEMPLATE };
+      const t = JSON.parse(localStorage.getItem(TPL_KEYS[kind]) || 'null');
+      return t && t.body ? tidyTpl(t, kind) : { ...TEMPLATES[kind] };
     } catch {
-      return { ...INVITE_TEMPLATE };
+      return { ...TEMPLATES[kind] };
     }
   };
-  const saveTpl = (t) => {
+  const saveTpl = (t, kind = 'creator') => {
     try {
-      localStorage.setItem(TPL_KEY, JSON.stringify(t));
+      localStorage.setItem(TPL_KEYS[kind], JSON.stringify(t));
     } catch {
       /* private mode: the template just isn't remembered */
     }
@@ -247,6 +268,42 @@ You can join in 2 minutes: {join_link}`];
     });
   }
 
+  // A list of businesses: email, contact name, company, website, industry, city
+  function rowsToBrandInvites(rows) {
+    if (!rows.length) return [];
+    const head = rows[0].map((h) => h.toLowerCase());
+    const hasHead = !head.some((h) => EMAIL.test(h));
+    const col = (re) => (hasHead ? head.findIndex((h) => re.test(h)) : -1);
+    const c = {
+      email: col(/e-?mail/),
+      first: col(/^first|first.?name/),
+      contact: col(/contact|owner|person|manager|^(full.?)?name$/),
+      company: col(/company|business|brand|store|shop|restaurant|organi[sz]ation/),
+      website: col(/web|site|url|domain/),
+      industry: col(/industry|category|niche|type|sector/),
+      city: col(/city|location|town|based|area/),
+    };
+    // A sheet with only "Name" and no company column: that name is the business
+    if (c.company < 0 && c.contact >= 0 && /^name$/.test(head[c.contact])) {
+      c.company = c.contact;
+      c.contact = -1;
+    }
+    const get = (r, i) => (i >= 0 ? String(r[i] || '').trim() : '');
+    return (hasHead ? rows.slice(1) : rows).map((r) => {
+      const email = (get(r, c.email) || r.find((x) => EMAIL.test(String(x).trim())) || '').trim().toLowerCase().replace(/^mailto:/, '');
+      const full = get(r, c.contact);
+      const given = full.includes(',') ? full.split(',')[1] : full;
+      return {
+        email,
+        first_name: (get(r, c.first) || given.trim().split(/\s+/)[0] || '').replace(/[^\p{L}\p{M}'’ -]/gu, '').slice(0, 80),
+        company: get(r, c.company).slice(0, 120),
+        website: get(r, c.website).slice(0, 300),
+        niche: get(r, c.industry).slice(0, 80),
+        city: get(r, c.city).slice(0, 80),
+      };
+    });
+  }
+
   async function start() {
     const sb = await M.client();
     const boot = $('#boot');
@@ -290,7 +347,9 @@ You can join in 2 minutes: {join_link}`];
     const user = sess.session.user;
     const state = {
       creators: [], notes: [], brands: [], jobs: [], matches: [], deals: [], items: [], subs: [], msgs: [], posts: [], interests: [], invites: [],
-      q: '', filter: 'all', matchInfo: {}, inviteFilter: 'all', tpl: loadTpl(), inviteBusy: false, campaign: null, inviteStats: null,
+      q: '', filter: 'all', matchInfo: {}, inviteFilter: 'all', tpl: loadTpl('creator'), inviteBusy: false, campaign: null, inviteStats: null,
+      // Creator and brand invites share one list (each row has a kind), with a campaign, email and stats each
+      ik: 'creator', allInvites: [], tpls: { creator: loadTpl('creator'), brand: loadTpl('brand') }, campaigns: {}, statsByKind: {}, tplEditedBy: {},
       chats: [], chatMsgs: [], chatMissing: false, alarmKey: '',
     };
 
@@ -318,16 +377,43 @@ You can join in 2 minutes: {join_link}`];
       if (err) throw err.error;
       [state.creators, state.notes, state.brands, state.jobs, state.matches, state.deals, state.items, state.subs, state.msgs, state.posts, state.interests, state.invites] = res.map((r) => r.data || []);
       state.invitesMissing = !!res[11].missing;
+      state.allInvites = state.invites;
       await loadChats();
-      // Automatic sending (needs the latest creators.sql too)
+      // Automatic sending (needs the latest creators.sql too): row 1 sends creators, row 2 brands
       if (!state.invitesMissing) {
-        const [camp, stats] = await Promise.all([sb.from('invite_campaign').select('*').eq('id', 1).maybeSingle(), sb.rpc('invite_stats')]);
-        state.campaign = camp.error ? null : camp.data;
-        state.inviteStats = stats.error ? null : stats.data;
+        const [camps, sc, sbr] = await Promise.all([
+          sb.from('invite_campaign').select('*').order('id'),
+          sb.rpc('invite_stats', { p_kind: 'creator' }),
+          sb.rpc('invite_stats', { p_kind: 'brand' }),
+        ]);
+        const rows = camps.error ? [] : camps.data || [];
+        state.campaigns = { creator: rows.find((r) => r.id === 1) || null, brand: rows.find((r) => r.id === 2) || null };
+        // Before the latest creators.sql the stats function takes no list name
+        const creatorStats = sc.error ? await sb.rpc('invite_stats') : sc;
+        state.statsByKind = { creator: creatorStats.error ? null : creatorStats.data, brand: sbr.error ? null : sbr.data };
         // The saved email lives with the campaign, so it's the same on every computer
-        if (state.campaign && state.campaign.template && state.campaign.template.body && !state.tplEdited) state.tpl = freshen({ ...INVITE_TEMPLATE, ...state.campaign.template });
+        ['creator', 'brand'].forEach((k) => {
+          const c = state.campaigns[k];
+          if (c && c.template && c.template.body && !state.tplEditedBy[k]) state.tpls[k] = tidyTpl(c.template, k);
+        });
       }
+      setInviteKind(state.ik);
     }
+    // Which list the invites page shows: its rows, email, campaign and stats
+    function setInviteKind(kind) {
+      state.ik = kind === 'brand' ? 'brand' : 'creator';
+      state.invites = state.allInvites.filter((i) => (i.kind || 'creator') === state.ik);
+      state.tpl = state.tpls[state.ik];
+      state.campaign = state.campaigns[state.ik] || null;
+      state.inviteStats = state.statsByKind[state.ik] || null;
+    }
+    const campId = () => (state.ik === 'brand' ? 2 : 1);
+    const setTpl = (t) => {
+      state.tpl = t;
+      state.tpls[state.ik] = t;
+      state.tplEditedBy[state.ik] = true;
+      saveTpl(t, state.ik);
+    };
     try {
       await load();
     } catch (err) {
@@ -492,6 +578,7 @@ You can join in 2 minutes: {join_link}`];
         return `<section class="card invite-send"><div class="card-head"><h2>3. Send</h2></div>
           <p class="offer-note">Run the latest supabase/creators.sql in Supabase to turn on automatic sending (up to 100 a day, by itself).</p>${manual}</section>`;
       }
+      const shared = `<p class="offer-note">Creator and brand invites send through the same Resend account, so keep both daily limits together within your Resend plan (the free plan sends 100 a day, alerts included).</p>`;
       const zone = (ZONES.find(([z]) => z === c.timezone) || [c.timezone, c.timezone])[1];
       const when = `${c.weekdays_only ? 'Monday to Friday' : 'Every day'}, ${hourLabel(c.start_hour)}–${hourLabel(c.end_hour)} ${esc(zone)} time`;
       const done = !c.active && /^Done/.test(c.paused_reason || '');
@@ -521,6 +608,7 @@ You can join in 2 minutes: {join_link}`];
             </form>
             ${failed ? `<p class="offer-note">${failed} failed. <button type="button" class="link" data-retry-failed>Try failed ones again</button></p>` : ''}
             ${checkBox()}
+            ${shared}
             <details class="vupload-more invite-tips"><summary>${icon('i-shield')}Keeping invites out of spam</summary>
               <ul class="tips">
                 <li><b>Already done for you:</b> one personal email per person with no images or tracking, a real reply-to address, a one-click unsubscribe, addresses on dead domains skipped, a slow warm-up, and sending pauses itself if invites bounce or get marked as spam.</li>
@@ -763,8 +851,15 @@ You can join in 2 minutes: {join_link}`];
             .join('')}</tbody></table></div></section>` : ''}`;
       },
 
+      brandinvites() {
+        return views.invites();
+      },
+
       invites() {
         if (state.invitesMissing) return empty('i-mail', 'One more step', 'Run the latest supabase/creators.sql in Supabase to turn on invites.');
+        const brand = state.ik === 'brand';
+        if (brand && !state.campaigns.brand) return empty('i-mail', 'One more step', 'Run the latest supabase/creators.sql in Supabase to turn on brand invites.');
+        const SRC = sourcesFor(state.ik);
         const all = state.invites;
         const n = (...st) => all.filter((i) => st.includes(i.status)).length;
         const ready = n('new', 'failed');
@@ -773,7 +868,7 @@ You can join in 2 minutes: {join_link}`];
         const f = state.inviteFilter;
         const list = all.filter((i) => f === 'all' || (f === 'ready' ? ['new', 'failed'].includes(i.status) : i.status === f));
         const q = state.q.toLowerCase();
-        const shown = q ? list.filter((i) => [i.email, i.first_name, i.handle, i.niche, i.city].join(' ').toLowerCase().includes(q)) : list;
+        const shown = q ? list.filter((i) => [i.email, i.first_name, i.company, i.website, i.handle, i.niche, i.city].join(' ').toLowerCase().includes(q)) : list;
         return `
           <div class="a-stats">
             <div class="a-stat"><span class="a-stat-ico">${icon('i-inbox')}</span><span><b>${queued}</b><small>Waiting to be sent</small></span></div>
@@ -783,15 +878,17 @@ You can join in 2 minutes: {join_link}`];
           </div>
           <div class="grid-2 grid-2--even">
             <section class="card">
-              <div class="card-head"><h2>1. Add creators</h2></div>
+              <div class="card-head"><h2>1. Add ${brand ? 'brands' : 'creators'}</h2></div>
               <form class="invite-import" data-import novalidate>
                 <label class="drop"><input type="file" name="file" accept=".xlsx,.csv,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"><span class="drop-ico">${icon('i-file')}</span><span class="drop-text"><b data-file-label>Choose an Excel or CSV file</b><small>.xlsx or .csv. From Google Sheets: File &gt; Download &gt; Excel</small></span></label>
-                <details class="vupload-more"><summary>Or paste the list</summary><div class="field"><label for="inv-paste" class="sr-only">Paste</label><textarea id="inv-paste" name="paste" rows="5" placeholder="email, name, handle, platform, niche, city&#10;sara@example.com, Sara Khan, @sara.eats, Instagram, Food, Halifax"></textarea></div></details>
-                <p class="offer-note">Columns we read from the first sheet: email (needed), name or first name, handle, platform, niche, city. Each person’s email is written from these, so the more you fill in, the more personal it reads. Duplicates, existing creators and anyone who unsubscribed are skipped.</p>
+                <details class="vupload-more"><summary>Or paste the list</summary><div class="field"><label for="inv-paste" class="sr-only">Paste</label><textarea id="inv-paste" name="paste" rows="5" placeholder="${brand ? 'email, contact name, company, website, industry, city&#10;maria@example.com, Maria Rossi, Bella Napoli, bellanapoli.ca, Restaurant, Hamilton' : 'email, name, handle, platform, niche, city&#10;sara@example.com, Sara Khan, @sara.eats, Instagram, Food, Halifax'}"></textarea></div></details>
+                <p class="offer-note">${brand
+                  ? 'Columns we read from the first sheet: email (needed), contact name or first name, company (or business), website, industry, city. Each email is written from these, so the more you fill in, the more personal it reads. Duplicates, brands you already work with and anyone who unsubscribed are skipped.'
+                  : 'Columns we read from the first sheet: email (needed), name or first name, handle, platform, niche, city. Each person’s email is written from these, so the more you fill in, the more personal it reads. Duplicates, existing creators and anyone who unsubscribed are skipped.'}</p>
                 <div class="field"><label for="inv-src">Where did you get these emails?</label>
-                  <select id="inv-src" name="source" required><option value="">Choose one</option>${Object.entries(SOURCES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
+                  <select id="inv-src" name="source" required><option value="">Choose one</option>${Object.entries(SRC).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select>
                   <small class="hint">Only invite people who made their email public for business, or gave it to you. Never a bought or scraped list.</small></div>
-                <div class="field"><label for="inv-note">Note <span class="opt">(optional, e.g. “Instagram bios, Dec 2026”)</span></label><input id="inv-note" name="note" maxlength="300"></div>
+                <div class="field"><label for="inv-note">Note <span class="opt">(optional, e.g. “${brand ? 'Business websites, Dec 2026' : 'Instagram bios, Dec 2026'}”)</span></label><input id="inv-note" name="note" maxlength="300"></div>
                 <div class="a-msg a-msg--bad" data-error role="alert" hidden></div>
                 <button class="a-btn a-btn--dark" type="submit">${icon('i-plus')}Add to the list</button>
               </form>
@@ -802,7 +899,9 @@ You can join in 2 minutes: {join_link}`];
                 <div class="field"><label for="tpl-sender">Signed by</label><input id="tpl-sender" name="sender" maxlength="80" value="${esc(t.sender)}"></div>
                 <div class="field"><label for="tpl-subject">Subject</label><input id="tpl-subject" name="subject" maxlength="160" value="${esc(t.subject)}"></div>
                 <div class="field"><label for="tpl-body">Message</label><textarea id="tpl-body" name="body" rows="11" maxlength="4000">${esc(t.body)}</textarea>
-                  <small class="hint">Personalise with {first_name}, {handle}, {platform}, {niche}, {city}. Add a fallback for blanks like {first_name|there}. {join_link} becomes www.mavan.app/partners/creators/. Your postal address and an unsubscribe link are added at the bottom automatically.</small></div>
+                  <small class="hint">${brand
+                    ? 'Personalise with {first_name}, {company}, {industry}, {city}, {website}. Add a fallback for blanks like {company|your brand}. {join_link} becomes www.mavan.app/partners/brands/.'
+                    : 'Personalise with {first_name}, {handle}, {platform}, {niche}, {city}. Add a fallback for blanks like {first_name|there}. {join_link} becomes www.mavan.app/partners/creators/.'} Your postal address and an unsubscribe link are added at the bottom automatically.</small></div>
                 <div class="form-actions"><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-preview>${icon('i-eye')}Preview</button><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-test-send>${icon('i-mail')}Send me a test</button><small class="hint" data-tpl-saved aria-live="polite"></small></div>
               </form>
             </section>
@@ -810,20 +909,20 @@ You can join in 2 minutes: {join_link}`];
 ${autoCard(ready, queued)}
           <section class="card">
             <div class="admin-tools">
-              <input type="search" placeholder="Search email, name, handle, niche, city" value="${esc(state.q)}" data-q aria-label="Search invites">
+              <input type="search" placeholder="${brand ? 'Search email, name, company, website, industry, city' : 'Search email, name, handle, niche, city'}" value="${esc(state.q)}" data-q aria-label="Search invites">
               <select data-invite-filter aria-label="Filter by status">${[['all', 'Everyone'], ['ready', 'Waiting to be sent'], ['sent', 'Sent'], ['failed', 'Failed'], ['bounced', 'Bounced'], ['joined', 'Joined'], ['unsubscribed', 'Unsubscribed']].map(([v, l]) => `<option value="${v}"${v === f ? ' selected' : ''}>${l}</option>`).join('')}</select>
               ${all.length ? `<button type="button" class="a-btn a-btn--ghost a-btn--sm" data-invites-clear>${icon('i-x-circle')}Remove everyone</button>` : ''}
             </div>
-            ${shown.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Creator</th><th>Profile</th><th>Source</th><th>Status</th><th></th></tr></thead><tbody>${shown
+            ${shown.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>${brand ? 'Contact' : 'Creator'}</th><th>${brand ? 'Business' : 'Profile'}</th><th>Source</th><th>Status</th><th></th></tr></thead><tbody>${shown
               .slice(0, 500)
               .map((i) => `<tr data-invite="${esc(i.id)}">
                 <td><b>${esc(i.first_name || '-')}</b><small>${esc(i.email)}</small></td>
-                <td>${esc([i.handle, i.platform].filter(Boolean).join(' · ') || '-')}<small>${esc([i.niche, i.city].filter(Boolean).join(' · '))}</small></td>
-                <td><small>${esc(SOURCES[i.source] || i.source)}${i.source_note ? ` · ${esc(i.source_note)}` : ''}</small></td>
+                <td>${esc((brand ? [i.company, i.website] : [i.handle, i.platform]).filter(Boolean).join(' · ') || '-')}<small>${esc([i.niche, i.city].filter(Boolean).join(' · '))}</small></td>
+                <td><small>${esc(SRC[i.source] || i.source)}${i.source_note ? ` · ${esc(i.source_note)}` : ''}</small></td>
                 <td>${pill(INVITE_STATUS, i.status)}<small>${i.status === 'failed' ? esc(i.error) : i.status === 'bounced' ? 'The address doesn’t exist. Not emailed again.' : i.sent_at ? `Sent ${esc(ago(i.sent_at))}` : `Added ${esc(ago(i.created_at))}`}</small></td>
                 <td class="row-actions"><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-invite-email title="See the email this person gets">${icon('i-eye')}Email</button>${['new', 'failed', 'bounced'].includes(i.status) ? `<button type="button" class="a-btn a-btn--ghost a-btn--sm" data-invite-remove>Remove</button>` : i.status === 'sending' && Date.now() - new Date(i.updated_at) > 15 * 60000 ? `<button type="button" class="a-btn a-btn--ghost a-btn--sm" data-invite-reset title="Stuck: check Resend before sending again">Mark failed</button>` : ''}</td>
               </tr>`)
-              .join('')}</tbody></table></div>${shown.length > 500 ? `<p class="offer-note">Showing the first 500 of ${shown.length}. Search to find others.</p>` : ''}` : empty('i-mail', all.length ? 'Nobody here' : 'No creators added yet', all.length ? 'Try another filter.' : 'Add your list above. Nothing is sent until you press Start.')}
+              .join('')}</tbody></table></div>${shown.length > 500 ? `<p class="offer-note">Showing the first 500 of ${shown.length}. Search to find others.</p>` : ''}` : empty('i-mail', all.length ? 'Nobody here' : brand ? 'No brands added yet' : 'No creators added yet', all.length ? 'Try another filter.' : 'Add your list above. Nothing is sent until you press Start.')}
           </section>`;
       },
 
@@ -1194,6 +1293,7 @@ ${autoCard(ready, queued)}
         html = dealView(arg);
       } else {
         if (!views[view]) route.view = 'overview';
+        if (route.view === 'invites' || route.view === 'brandinvites') setInviteKind(route.view === 'brandinvites' ? 'brand' : 'creator');
         [title, subtitle] = VIEWS[route.view];
         html = views[route.view]();
         nav = route.view;
@@ -1626,7 +1726,7 @@ ${autoCard(ready, queued)}
       const res = await fetch(`${M.base}api/invites`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` },
-        body: JSON.stringify({ template: state.tpl, ...payload }),
+        body: JSON.stringify({ template: state.tpl, kind: state.ik, ...payload }),
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok || !out.ok) throw new Error(out.error || `Something went wrong (${res.status}). Please try again.`);
@@ -1650,7 +1750,7 @@ ${autoCard(ready, queued)}
       } catch (err) {
         return showError(errBox, err.message || 'Couldn’t read that file. Save it as CSV and try again.');
       }
-      const rows = rowsToInvites(table);
+      const rows = state.ik === 'brand' ? rowsToBrandInvites(table) : rowsToInvites(table);
       const seen = new Set();
       const good = [];
       let bad = 0;
@@ -1658,11 +1758,12 @@ ${autoCard(ready, queued)}
         if (!EMAIL.test(r.email) || r.email.length > 200) return (bad += 1);
         if (seen.has(r.email)) return;
         seen.add(r.email);
-        good.push({ ...r, source, source_note: String(form.elements.note.value || '').trim().slice(0, 300) });
+        good.push({ ...r, kind: state.ik, source, source_note: String(form.elements.note.value || '').trim().slice(0, 300) });
       });
       if (!good.length) return showError(errBox, 'No email addresses found. Check the first sheet has an email column.');
       if (good.length > 2000) return showError(errBox, `That’s ${good.length} people. Add up to 2,000 at a time.`);
-      const already = good.filter((r) => state.invites.some((i) => i.email === r.email)).length;
+      // An email can be on one list only (creators or brands)
+      const already = good.filter((r) => state.allInvites.some((i) => i.email === r.email)).length;
       const btn = $('button[type="submit"]', form);
       busy(btn, true);
       let added = 0;
@@ -1694,7 +1795,7 @@ ${autoCard(ready, queued)}
       const person = state.invites.find((i) => i.id === id);
       await modal({
         title: out.subject,
-        sub: `${forId ? 'The email this person gets' : person ? 'Preview with the first person on your list' : 'Preview with a sample creator'}. To: ${esc((person || {}).email || 'sara@example.com')}${out.missingAddress ? '<br><b style="color:var(--bad)">Add NOTIFY_ADDRESS (your postal address) in Vercel before sending.</b>' : ''}`,
+        sub: `${forId ? 'The email this person gets' : person ? 'Preview with the first person on your list' : state.ik === 'brand' ? 'Preview with a sample business' : 'Preview with a sample creator'}. To: ${esc((person || {}).email || (state.ik === 'brand' ? 'maria@example.com' : 'sara@example.com'))}${out.missingAddress ? '<br><b style="color:var(--bad)">Add NOTIFY_ADDRESS (your postal address) in Vercel before sending.</b>' : ''}`,
         submit: 'Looks good',
         body: `<iframe class="mail-preview" title="Email preview" sandbox srcdoc="${esc(out.html)}"></iframe>`,
         onSubmit: async () => {},
@@ -1738,19 +1839,20 @@ ${autoCard(ready, queued)}
     }
 
     async function saveCampaign(patch, okMsg) {
-      const { data, error } = await sb.from('invite_campaign').update(patch).eq('id', 1).select().single();
+      const { data, error } = await sb.from('invite_campaign').update(patch).eq('id', campId()).select().single();
       if (error) {
         toast(friendly(error), true);
         return false;
       }
       state.campaign = data;
+      state.campaigns[state.ik] = data;
       if (okMsg) toast(okMsg);
       return true;
     }
 
     async function startSending() {
       const queued = state.invites.filter((i) => i.status === 'new').length;
-      if (!queued) return toast('Add creators to the list first.', true);
+      if (!queued) return toast(`Add ${state.ik === 'brand' ? 'brands' : 'creators'} to the list first.`, true);
       const c = state.campaign;
       const ok = await modal({
         title: 'Start sending invites?',
@@ -1760,7 +1862,7 @@ ${autoCard(ready, queued)}
           <label class="a-check"><input type="checkbox" name="confirm" required><span>These people made their email public for business or gave it to us, I’ve sent myself a test, and my domain is verified in Resend.</span></label>`,
         onSubmit: async (_f, d) => {
           if (!d.confirm) throw new Error('Please tick the box to confirm.');
-          const { error } = await sb.from('invite_campaign').update({ active: true, template: state.tpl }).eq('id', 1);
+          const { error } = await sb.from('invite_campaign').update({ active: true, template: state.tpl }).eq('id', campId());
           if (error) throw error;
         },
       });
@@ -1776,9 +1878,13 @@ ${autoCard(ready, queued)}
     let tplTimer = 0;
     const saveTplSoon = () => {
       clearTimeout(tplTimer);
+      // Remember which list's email this is, in case the page changes before it saves
+      const id = campId();
+      const tpl = state.tpl;
+      const has = !!state.campaign;
       tplTimer = setTimeout(async () => {
-        if (!state.campaign) return;
-        const { error } = await sb.from('invite_campaign').update({ template: state.tpl }).eq('id', 1);
+        if (!has) return;
+        const { error } = await sb.from('invite_campaign').update({ template: tpl }).eq('id', id);
         const note = $('[data-tpl-saved]');
         if (note) note.textContent = error ? 'Couldn’t save. Check your connection.' : 'Saved';
       }, 800);
@@ -1853,7 +1959,7 @@ ${autoCard(ready, queued)}
         return;
       }
       if (t('[data-retry-failed]')) {
-        const { error } = await sb.from('invites').update({ status: 'new', error: '', claimed_at: null, request_id: null }).eq('status', 'failed');
+        const { error } = await sb.from('invites').update({ status: 'new', error: '', claimed_at: null, request_id: null }).eq('status', 'failed').eq('kind', state.ik);
         if (error) return toast(friendly(error), true);
         toast('Failed invites are back in the queue.');
         return refresh();
@@ -1862,15 +1968,16 @@ ${autoCard(ready, queued)}
       if (t('[data-invites-clear]')) {
         const count = state.invites.length;
         const ok = await modal({
-          title: `Remove all ${count} from the invite list?`,
-          sub: 'Everyone is removed, including sent and failed ones, and automatic sending stops. Anyone whose email bounced stays blocked, so they’re never emailed again.',
+          title: `Remove all ${count} from the ${state.ik === 'brand' ? 'brand' : 'creator'} invite list?`,
+          sub: `Everyone on this list is removed, including sent and failed ones, and its automatic sending stops. The ${state.ik === 'brand' ? 'creator' : 'brand'} list isn’t touched. Anyone whose email bounced stays blocked, so they’re never emailed again.`,
           submit: 'Remove everyone',
           body: '',
           onSubmit: async () => {
-            const { error } = await sb.rpc('invites_clear');
+            const { error } = await sb.rpc('invites_clear', { p_kind: state.ik });
             if (!error) return;
             if (!/PGRST202|could not find the function/i.test(`${error.code} ${error.message}`)) throw new Error(friendly(error));
-            // The database hasn't got the new function yet: remove the rows directly
+            // The database hasn't got the latest creators.sql yet (so it only holds creators)
+            if (state.ik === 'brand') throw new Error('Run the latest supabase/creators.sql in Supabase first.');
             const del = await sb.from('invites').delete().not('id', 'is', null);
             if (del.error) throw new Error(friendly(del.error));
           },
@@ -1885,8 +1992,7 @@ ${autoCard(ready, queued)}
       if (t('[data-send-invites]')) return sendInvites();
       if (t('[data-tpl-reset]')) {
         if (!window.confirm('Go back to the original email text?')) return;
-        state.tpl = { ...INVITE_TEMPLATE };
-        saveTpl(state.tpl);
+        setTpl({ ...TEMPLATES[state.ik] });
         saveTplSoon();
         return render();
       }
@@ -1951,9 +2057,7 @@ ${autoCard(ready, queued)}
     $('#view').addEventListener('input', (e) => {
       const tpl = e.target.closest('[data-tpl]');
       if (tpl) {
-        state.tpl = { sender: tpl.elements.sender.value, subject: tpl.elements.subject.value, body: tpl.elements.body.value };
-        state.tplEdited = true;
-        saveTpl(state.tpl);
+        setTpl({ sender: tpl.elements.sender.value, subject: tpl.elements.subject.value, body: tpl.elements.body.value });
         const note = $('[data-tpl-saved]');
         if (note) note.textContent = 'Saving…';
         saveTplSoon();
@@ -2017,8 +2121,11 @@ ${autoCard(ready, queued)}
           return render();
         }
         if (await saveCampaign(patch, 'Saved.')) {
-          const stats = await sb.rpc('invite_stats');
-          if (!stats.error) state.inviteStats = stats.data;
+          const stats = await sb.rpc('invite_stats', { p_kind: state.ik });
+          if (!stats.error) {
+            state.inviteStats = stats.data;
+            state.statsByKind[state.ik] = stats.data;
+          }
           render();
         }
         return;

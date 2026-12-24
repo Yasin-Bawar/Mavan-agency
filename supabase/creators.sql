@@ -1291,6 +1291,17 @@ alter table public.invites drop constraint if exists invites_status_check;
 alter table public.invites add constraint invites_status_check
   check (status in ('new', 'sending', 'sent', 'failed', 'joined', 'unsubscribed', 'bounced'));
 create index if not exists invites_resend_id on public.invites (resend_id) where resend_id <> '';
+-- Added later: the list holds creators and brands (each list has its own campaign and email)
+alter table public.invites add column if not exists kind text not null default 'creator';
+alter table public.invites add column if not exists company text not null default '';
+alter table public.invites add column if not exists website text not null default '';
+alter table public.invites drop constraint if exists invites_kind_check;
+alter table public.invites add constraint invites_kind_check check (kind in ('creator', 'brand'));
+alter table public.invites drop constraint if exists invites_company_check;
+alter table public.invites add constraint invites_company_check check (char_length(company) <= 120);
+alter table public.invites drop constraint if exists invites_website_check;
+alter table public.invites add constraint invites_website_check check (char_length(website) <= 300);
+create index if not exists invites_kind_status on public.invites (kind, status, created_at);
 
 create table if not exists public.email_optouts (
   email      text primary key check (email = lower(email)),
@@ -1310,7 +1321,9 @@ begin
     if exists (select 1 from public.email_optouts o where o.email = new.email) then
       new.status := coalesce((select case o.reason when 'bounced' then 'bounced' else 'unsubscribed' end
                               from public.email_optouts o where o.email = new.email), 'unsubscribed');
-    elsif exists (select 1 from public.creators c where lower(c.email) = new.email) then
+    elsif new.kind = 'creator' and exists (select 1 from public.creators c where lower(c.email) = new.email) then
+      new.status := 'joined';
+    elsif new.kind = 'brand' and exists (select 1 from public.brands b where lower(b.contact_email) = new.email) then
       new.status := 'joined';
     else
       new.status := 'new';
@@ -1341,8 +1354,9 @@ grant select on public.email_optouts to authenticated;
 
 -- Take up to p_limit invites that can be sent (not sent yet, not unsubscribed, not
 -- already a creator) and mark them 'sending' so two tabs can't send them twice.
+drop function if exists public.claim_invites(uuid[], int);
 create or replace function public.claim_invites(p_ids uuid[], p_limit int default 50)
-returns table (id uuid, email text, first_name text, handle text, platform text, niche text, city text, source text, token uuid)
+returns table (id uuid, email text, first_name text, handle text, platform text, niche text, city text, source text, token uuid, kind text, company text, website text)
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 begin
@@ -1351,7 +1365,8 @@ begin
   end if;
   update public.invites i set status = 'joined'
   where i.id = any (p_ids) and i.status in ('new', 'failed')
-    and exists (select 1 from public.creators c where lower(c.email) = i.email);
+    and ((i.kind = 'creator' and exists (select 1 from public.creators c where lower(c.email) = i.email))
+      or (i.kind = 'brand' and exists (select 1 from public.brands b where lower(b.contact_email) = i.email)));
   update public.invites i set status = case o.reason when 'bounced' then 'bounced' else 'unsubscribed' end
   from public.email_optouts o
   where i.id = any (p_ids) and i.status in ('new', 'failed') and o.email = i.email;
@@ -1363,7 +1378,7 @@ begin
     order by x.created_at
     limit least(greatest(coalesce(p_limit, 50), 1), 100)
     for update skip locked)
-  returning i.id, i.email, i.first_name, i.handle, i.platform, i.niche, i.city, i.source, i.token;
+  returning i.id, i.email, i.first_name, i.handle, i.platform, i.niche, i.city, i.source, i.token, i.kind, i.company, i.website;
 end;
 $$;
 
@@ -1442,7 +1457,11 @@ create table if not exists public.invite_campaign (
   updated_at     timestamptz not null default now(),
   check (end_hour > start_hour)
 );
-insert into public.invite_campaign (id) values (1) on conflict do nothing;
+-- Row 1 sends the creator list, row 2 the brand list
+alter table public.invite_campaign drop constraint if exists invite_campaign_id_check;
+alter table public.invite_campaign add constraint invite_campaign_id_check check (id in (1, 2));
+alter table public.invite_campaign add column if not exists kind text generated always as (case when id = 2 then 'brand' else 'creator' end) stored;
+insert into public.invite_campaign (id) values (1), (2) on conflict do nothing;
 -- Dec 2026: invites no longer mention fees, contracts or agreements (the team covers
 -- terms in person), and say Mavan is based in Hamilton, Ontario
 update public.invite_campaign
@@ -1458,7 +1477,7 @@ where id = 1 and template ? 'body';
 create or replace function private.invite_campaign_before_update()
 returns trigger language plpgsql set search_path = '' as $$
 begin
-  new.id := 1;
+  new.id := old.id;
   new.updated_at := now();
   if not exists (select 1 from pg_catalog.pg_timezone_names where name = new.timezone) then
     new.timezone := old.timezone;
@@ -1495,23 +1514,25 @@ returns int language sql stable set search_path = '' as $$
 $$;
 
 -- How sending is going (for the admin page)
-create or replace function public.invite_stats()
+drop function if exists public.invite_stats();
+create or replace function public.invite_stats(p_kind text default 'creator')
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   c public.invite_campaign;
   v_today date;
+  v_kind text := case when p_kind = 'brand' then 'brand' else 'creator' end;
 begin
   if not public.is_admin() then
     raise exception 'Only the Mavan team can see this';
   end if;
-  select * into c from public.invite_campaign where id = 1;
+  select * into c from public.invite_campaign where kind = v_kind;
   v_today := (now() at time zone c.timezone)::date;
   return jsonb_build_object(
     'today_limit', private.invite_day_limit(c, v_today),
-    'today_sent', (select count(*) from public.invites where claimed_at is not null and (claimed_at at time zone c.timezone)::date = v_today),
-    'week_sent', (select count(*) from public.invites where sent_at > now() - interval '7 days'),
-    'week_bounced', (select count(*) from public.invites where status = 'bounced' and sent_at > now() - interval '7 days'),
-    'week_complaints', (select count(*) from public.invites where complained_at > now() - interval '7 days'),
+    'today_sent', (select count(*) from public.invites where kind = v_kind and claimed_at is not null and (claimed_at at time zone c.timezone)::date = v_today),
+    'week_sent', (select count(*) from public.invites where kind = v_kind and sent_at > now() - interval '7 days'),
+    'week_bounced', (select count(*) from public.invites where kind = v_kind and status = 'bounced' and sent_at > now() - interval '7 days'),
+    'week_complaints', (select count(*) from public.invites where kind = v_kind and complained_at > now() - interval '7 days'),
     'local_now', to_char(now() at time zone c.timezone, 'YYYY-MM-DD"T"HH24:MI')
   );
 end;
@@ -1613,10 +1634,12 @@ begin
 end;
 $$;
 
-create or replace function private.invite_tick()
+-- One campaign's sending pass (row 1 = creators, row 2 = brands)
+create or replace function private.invite_tick_campaign(p_id int)
 returns int language plpgsql security definer set search_path = '' as $$
 declare
   c        public.invite_campaign;
+  v_kind   text;
   v_local  timestamp;
   v_limit  int;
   v_done   int;
@@ -1629,21 +1652,19 @@ declare
   v_url    text := private.setting('invites_url');
   v_req    bigint;
   v_secret text := private.setting('notify_secret');
+  v_done_msg text;
 begin
-  select * into c from public.invite_campaign where id = 1 for update;
-  if not found then
-    return 0;
+  select * into c from public.invite_campaign where id = p_id;
+  if not found or not c.active then
+    return 0;  -- paused, done, or a check paused sending
   end if;
-
-  -- Batches still marked 'sending': look at how the website answered (runs even while paused)
-  perform private.check_invite_requests();
-  perform private.sweep_stuck_invites();
-  if not (select active from public.invite_campaign where id = 1) then
-    return 0;  -- paused, done, or that check paused sending
-  end if;
+  v_kind := c.kind;
+  v_done_msg := case v_kind
+    when 'brand' then 'Done: every brand on the list has been sent an invite. Add more brands and press Start again.'
+    else 'Done: everyone on the list has been sent an invite. Add more creators and press Start again.' end;
   -- Everyone has been sent (or answered): say so now, not on the next sending day
-  if not exists (select 1 from public.invites where status in ('new', 'sending')) then
-    update public.invite_campaign set active = false, paused_reason = 'Done: everyone on the list has been sent an invite. Add more creators and press Start again.';
+  if not exists (select 1 from public.invites where kind = v_kind and status in ('new', 'sending')) then
+    update public.invite_campaign set active = false, paused_reason = v_done_msg where id = p_id;
     return 0;
   end if;
 
@@ -1652,15 +1673,17 @@ begin
          count(*) filter (where status = 'bounced' and sent_at > now() - interval '7 days'),
          count(*) filter (where complained_at > now() - interval '7 days')
     into v_sent, v_bounce, v_spam
-  from public.invites;
+  from public.invites where kind = v_kind;
   if v_sent >= 20 and v_bounce * 100 > v_sent * 5 then
     update public.invite_campaign set active = false,
-      paused_reason = format('Paused: %s of the last %s invites bounced (over 5%%). Clean the list (remove old or made-up emails), then start again.', v_bounce, v_sent);
+      paused_reason = format('Paused: %s of the last %s invites bounced (over 5%%). Clean the list (remove old or made-up emails), then start again.', v_bounce, v_sent)
+    where id = p_id;
     return 0;
   end if;
   if v_spam >= 2 then
     update public.invite_campaign set active = false,
-      paused_reason = format('Paused: %s people marked an invite as spam this week. Make the email more personal or check where the list came from, then start again.', v_spam);
+      paused_reason = format('Paused: %s people marked an invite as spam this week. Make the email more personal or check where the list came from, then start again.', v_spam)
+    where id = p_id;
     return 0;
   end if;
 
@@ -1674,19 +1697,20 @@ begin
 
   v_limit := private.invite_day_limit(c, v_local::date);
   select count(*) into v_done from public.invites
-  where claimed_at is not null and (claimed_at at time zone c.timezone)::date = v_local::date;
+  where kind = v_kind and claimed_at is not null and (claimed_at at time zone c.timezone)::date = v_local::date;
   if v_done >= v_limit then
     return 0;
   end if;
 
   -- People who joined or unsubscribed since they were added
   update public.invites i set status = 'joined'
-  where i.status = 'new' and exists (select 1 from public.creators cr where lower(cr.email) = i.email);
+  where i.kind = v_kind and i.status = 'new'
+    and ((v_kind = 'creator' and exists (select 1 from public.creators cr where lower(cr.email) = i.email))
+      or (v_kind = 'brand' and exists (select 1 from public.brands b where lower(b.contact_email) = i.email)));
   update public.invites i set status = case o.reason when 'bounced' then 'bounced' else 'unsubscribed' end
   from public.email_optouts o
-  where i.status = 'new' and o.email = i.email;
+  where i.kind = v_kind and i.status = 'new' and o.email = i.email;
 
-  v_url := private.setting('invites_url');  -- the check above may have corrected it
   if coalesce(v_url, '') = '' or coalesce(v_secret, '') = '' then
     return 0;
   end if;
@@ -1698,11 +1722,11 @@ begin
     exit when v_batch <= 0;
 
     with picked as (
-      select id from public.invites where status = 'new' order by created_at limit v_batch for update skip locked
+      select id from public.invites where kind = v_kind and status = 'new' order by created_at limit v_batch for update skip locked
     ), claimed as (
       update public.invites i set status = 'sending', error = '', claimed_at = now()
       from picked where i.id = picked.id
-      returning i.id, i.email, i.first_name, i.handle, i.platform, i.niche, i.city, i.source, i.token
+      returning i.id, i.email, i.first_name, i.handle, i.platform, i.niche, i.city, i.source, i.token, i.kind, i.company, i.website
     )
     select coalesce(jsonb_agg(to_jsonb(claimed)), '[]'::jsonb) into v_rows from claimed;
 
@@ -1710,7 +1734,7 @@ begin
 
     v_req := net.http_post(
       url     := v_url,
-      body    := jsonb_build_object('action', 'deliver', 'invites', v_rows, 'template', c.template),
+      body    := jsonb_build_object('action', 'deliver', 'kind', v_kind, 'invites', v_rows, 'template', c.template),
       headers := jsonb_build_object('Content-Type', 'application/json', 'x-notify-secret', v_secret),
       timeout_milliseconds := 55000
     );
@@ -1719,10 +1743,23 @@ begin
     v_done := v_done + jsonb_array_length(v_rows);
   end loop;
 
-  if v_sent_now = 0 and not exists (select 1 from public.invites where status in ('new', 'sending')) then
-    update public.invite_campaign set active = false, paused_reason = 'Done: everyone on the list has been sent an invite. Add more creators and press Start again.';
+  if v_sent_now = 0 and not exists (select 1 from public.invites where kind = v_kind and status in ('new', 'sending')) then
+    update public.invite_campaign set active = false, paused_reason = v_done_msg where id = p_id;
   end if;
   return v_sent_now;
+end;
+$$;
+revoke all on function private.invite_tick_campaign(int) from public;
+
+create or replace function private.invite_tick()
+returns int language plpgsql security definer set search_path = '' as $$
+begin
+  -- One tick at a time (the scheduler and the Start button can overlap)
+  perform 1 from public.invite_campaign order by id for update;
+  -- Batches still marked 'sending': look at how the website answered (runs even while paused)
+  perform private.check_invite_requests();
+  perform private.sweep_stuck_invites();
+  return private.invite_tick_campaign(1) + private.invite_tick_campaign(2);
 end;
 $$;
 
@@ -1765,27 +1802,29 @@ $$;
 revoke all on function private.apply_invite_results(jsonb) from public;
 
 -- Remove everyone from the invite list. Bounced addresses stay blocked so they're never emailed again.
-create or replace function public.invites_clear()
+drop function if exists public.invites_clear();
+create or replace function public.invites_clear(p_kind text default 'creator')
 returns int language plpgsql security definer set search_path = '' as $$
 declare
   n int;
+  v_kind text := case when p_kind = 'brand' then 'brand' else 'creator' end;
 begin
   if not public.is_admin() then
     raise exception 'Only the Mavan team can do this';
   end if;
   insert into public.email_optouts (email, reason)
-  select distinct email, 'bounced' from public.invites where status = 'bounced'
+  select distinct email, 'bounced' from public.invites where kind = v_kind and status = 'bounced'
   on conflict (email) do nothing;
-  delete from public.invites where id is not null;
+  delete from public.invites where kind = v_kind;
   get diagnostics n = row_count;
   update public.invite_campaign set active = false,
-    paused_reason = 'The list was cleared. Add creators, then press Start.'
-  where id = 1;
+    paused_reason = case v_kind when 'brand' then 'The list was cleared. Add brands, then press Start.' else 'The list was cleared. Add creators, then press Start.' end
+  where kind = v_kind;
   return n;
 end;
 $$;
-revoke all on function public.invites_clear() from public, anon;
-grant execute on function public.invites_clear() to authenticated;
+revoke all on function public.invites_clear(text) from public, anon;
+grant execute on function public.invites_clear(text) to authenticated;
 
 -- "Check sending setup": the database calls the website the same way automatic sending does,
 -- and the website checks its settings, Resend and the way back to the database.
@@ -1889,10 +1928,10 @@ begin
 end;
 $$;
 
-revoke all on function public.invite_stats() from public, anon;
+revoke all on function public.invite_stats(text) from public, anon;
 revoke all on function public.record_invite_results(text, jsonb) from public;
 revoke all on function public.record_invite_event(text, text, text) from public;
-grant execute on function public.invite_stats() to authenticated;
+grant execute on function public.invite_stats(text) to authenticated;
 grant execute on function public.record_invite_results(text, jsonb) to anon, authenticated;
 grant execute on function public.record_invite_event(text, text, text) to anon, authenticated;
 

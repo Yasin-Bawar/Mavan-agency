@@ -1395,7 +1395,8 @@ const appPage = ({ kind }) => {
         ['deals', 'i-inbox', 'Offers', true],
         ['payouts', 'i-wallet', 'Payouts', true],
         ['posts', 'i-megaphone', 'Opportunities', false],
-        ['invites', 'i-mail', 'Invites', false],
+        ['invites', 'i-mail', 'Creator invites', false],
+        ['brandinvites', 'i-briefcase', 'Brand invites', false],
         ['chat', 'i-chat', 'Chat', true],
       ]
     : isBrand
