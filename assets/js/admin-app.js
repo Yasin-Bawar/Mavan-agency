@@ -801,12 +801,12 @@ You can join in 2 minutes: {join_link}`];
                 const note = noteOf(c.id);
                 const done = state.deals.filter((d) => d.creator_id === c.id && ['completed', 'paid'].includes(d.status)).length;
                 return `<tr data-creator="${esc(c.id)}">
-                  <td>${who(c)}</td>
+                  <td><a class="cv-link" href="#creator/${esc(c.id)}" title="See everything about ${esc(c.full_name || c.email)}">${who(c, `<small>${esc(c.email)}</small>`)}</a></td>
                   <td>${esc(c.platform || '-')} · ${esc(c.audience || '?')}${link ? `<small><a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent-ink)">Profile ↗</a></small>` : ''}${othersOf(c.id).length ? `<small class="creator-others">Also: ${othersLine(c.id)}</small>` : ''}</td>
                   <td>${esc(c.niche || '-')}<small>${esc(c.city)}</small></td>
                   <td>${stars(note.rating) || '<small>Not rated</small>'}<small>${done} done${(note.tags || []).length ? ` · ${esc(note.tags.join(', '))}` : ''}</small></td>
                   <td><select data-creator-status aria-label="Status">${Object.entries(CREATOR_STATUS).map(([v, [t]]) => `<option value="${v}"${v === c.status ? ' selected' : ''}>${t}</option>`).join('')}</select><small>Joined ${esc(fmtDate(c.created_at))}</small></td>
-                  <td class="row-actions"><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-notes="${esc(c.id)}">Notes</button><button type="button" class="a-btn a-btn--dark a-btn--sm" data-new-deal="${esc(c.id)}">Offer</button></td>
+                  <td class="row-actions"><a class="a-btn a-btn--ghost a-btn--sm" href="#creator/${esc(c.id)}">${icon('i-eye')}View</a><button type="button" class="a-btn a-btn--ghost a-btn--sm" data-notes="${esc(c.id)}">Notes</button><button type="button" class="a-btn a-btn--dark a-btn--sm" data-new-deal="${esc(c.id)}">Offer</button></td>
                 </tr>`;
               })
               .join('')}</tbody></table></div>` : empty('i-users', 'No creators here yet', 'New sign-ups appear here, and you get an email for each one.')}
@@ -1226,6 +1226,80 @@ ${autoCard(ready, queued)}
     }
 
     /* ---------- offer: detail ---------- */
+    /* ---------- one creator: everything we know ---------- */
+    function creatorView(id) {
+      const c = state.creators.find((x) => x.id === id);
+      if (!c) return empty('i-users', 'Creator not found', 'They may have been removed. <a href="#creators">Back to creators</a>');
+      const note = noteOf(c.id);
+      const link = safeUrl(c.profile_url);
+      const deals = state.deals.filter((d) => d.creator_id === c.id).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      const subs = state.subs.filter((x) => x.creator_id === c.id);
+      const firstTry = subs.filter((x) => x.version === 1 && x.status === 'approved').length;
+      const reviewed = new Set(subs.filter((x) => ['approved', 'changes'].includes(x.status)).map((x) => x.item_id)).size;
+      const paid = deals.filter((d) => d.status === 'paid');
+      const due = deals.filter((d) => d.status === 'completed');
+      const open = deals.filter((d) => OPEN_DEAL.includes(d.status));
+      const done = deals.filter((d) => ['completed', 'paid'].includes(d.status));
+      const declined = deals.filter((d) => d.status === 'declined');
+      const liked = state.interests.filter((i) => i.creator_id === c.id).map((i) => state.posts.find((p) => p.id === i.post_id)).filter(Boolean);
+      const invite = (state.allInvites || []).find((i) => i.email === String(c.email || '').toLowerCase());
+      const row = (label, value) => `<div class="cv-row"><dt>${esc(label)}</dt><dd>${value || '<span class="cv-none">Not added</span>'}</dd></div>`;
+      const ext = (url, text) => (safeUrl(url) ? `<a href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(text)} ↗</a>` : esc(text));
+      return `
+        <div class="cv-head card">
+          <div class="cv-who"><span class="app-ava cv-ava">${esc(initials(c.full_name, c.email))}</span>
+            <div><b>${esc(c.full_name || '(no name)')}</b><a href="mailto:${esc(c.email)}">${esc(c.email)}</a><small>Joined ${esc(fmtDate(c.created_at))}${note.rating ? ` · ${stars(note.rating)}` : ''}</small></div></div>
+          <div class="cv-actions" data-creator="${esc(c.id)}">
+            <label class="sr-only" for="cv-status">Status</label>
+            <select id="cv-status" data-creator-status>${Object.entries(CREATOR_STATUS).map(([v, [t]]) => `<option value="${v}"${v === c.status ? ' selected' : ''}>${t}</option>`).join('')}</select>
+            <a class="a-btn a-btn--ghost a-btn--sm" href="mailto:${esc(c.email)}">${icon('i-mail')}Email</a>
+            <button type="button" class="a-btn a-btn--ghost a-btn--sm" data-notes="${esc(c.id)}">Notes</button>
+            <button type="button" class="a-btn a-btn--dark a-btn--sm" data-new-deal="${esc(c.id)}">Send offer</button>
+          </div>
+        </div>
+        <div class="a-stats">
+          <div class="a-stat"><span class="a-stat-ico">${icon('i-briefcase')}</span><span><b>${open.length}</b><small>Open offers</small></span></div>
+          <div class="a-stat"><span class="a-stat-ico">${icon('i-check')}</span><span><b>${done.length}</b><small>Deals finished</small></span></div>
+          <div class="a-stat"><span class="a-stat-ico">${icon('i-wallet')}</span><span><b>${esc(totals(paid) || '$0')}</b><small>Paid so far</small></span></div>
+          <div class="a-stat"><span class="a-stat-ico">${icon('i-play')}</span><span><b>${reviewed ? `${Math.round((firstTry / reviewed) * 100)}%` : '-'}</b><small>Videos approved first time</small></span></div>
+        </div>
+        <div class="grid-2 grid-2--even">
+          <section class="card"><div class="card-head"><h2>Profile</h2></div><dl class="cv-list">
+            ${row('Status', pill(CREATOR_STATUS, c.status))}
+            ${row('Niche', esc(c.niche))}
+            ${row('Based in', esc(c.city))}
+            ${row('Usual rates', esc(c.rates))}
+            ${row('About them', c.bio ? `<span class="cv-bio">${esc(c.bio)}</span>` : '')}
+            ${row('Email alerts', c.email_notifications ? 'On' : 'Off')}
+            ${row('Came from', invite ? `Invite list (${esc(SOURCES[invite.source] || invite.source)}${invite.source_note ? ` · ${esc(invite.source_note)}` : ''})` : 'Signed up directly')}
+          </dl></section>
+          <section class="card"><div class="card-head"><h2>Platforms</h2></div><dl class="cv-list">
+            ${row(`Main: ${c.platform || 'platform'}`, `${link ? ext(link, c.profile_url.replace(/^https?:\/\//, '')) : ''}${c.audience ? `<small>${esc(c.audience)} audience</small>` : ''}`)}
+            ${othersOf(c.id).map((x) => row(x.platform, `${ext(x.url, x.url.replace(/^https?:\/\//, ''))}${Number(x.followers) > 0 ? `<small>${Number(x.followers).toLocaleString('en-US')} followers</small>` : ''}`)).join('') || '<p class="offer-note">No other platforms added yet.</p>'}
+          </dl></section>
+          <section class="card"><div class="card-head"><h2>Team notes</h2><button type="button" class="link" data-notes="${esc(c.id)}">Edit</button></div><dl class="cv-list">
+            ${row('Rating', stars(note.rating))}
+            ${row('Tags', (note.tags || []).length ? note.tags.map((t) => `<span class="a-pill">${esc(t)}</span>`).join(' ') : '')}
+            ${row('Followers (checked)', note.followers != null ? Number(note.followers).toLocaleString('en-US') : '')}
+            ${row('Average views', note.avg_views != null ? Number(note.avg_views).toLocaleString('en-US') : '')}
+            ${row('Notes', note.notes ? `<span class="cv-bio">${esc(note.notes)}</span>` : '')}
+          </dl><p class="offer-note">Only the Mavan team sees these.</p></section>
+          <section class="card"><div class="card-head"><h2>Payouts</h2></div><dl class="cv-list">
+            ${row('Payout method', esc(c.payout_method))}
+            ${row('Payout details', esc(c.payout_details))}
+            ${row('Paid so far', esc(totals(paid) || '$0'))}
+            ${row('Ready to pay', due.length ? `${esc(totals(due))} <small><a href="#payouts">Go to payouts</a></small>` : 'Nothing right now')}
+          </dl></section>
+        </div>
+        <section class="card"><div class="card-head"><h2>Offers and deals</h2><small>${deals.length} in total${declined.length ? ` · ${declined.length} declined` : ''}</small></div>
+          ${deals.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Offer</th><th>Progress</th><th class="num">Fee</th><th>Status</th></tr></thead><tbody>${deals
+            .map((d) => `<tr><td><a href="#deal/${esc(d.id)}"><b>${esc(d.brand_name)}</b> · ${esc(d.title)}</a><small>${esc(d.deliverables || '')}${d.due_date ? ` · due ${esc(fmtDate(d.due_date))}` : ''}</small></td><td>${progress(d) || '<small>-</small>'}</td><td class="num">${esc(money(d.fee, d.currency))}</td><td>${pill(DEAL_STATUS, d.status)}<small>${esc(ago(d.updated_at))}</small></td></tr>`)
+            .join('')}</tbody></table></div>` : empty('i-briefcase', 'No offers yet', 'Send them an offer, or add them to a job.')}
+        </section>
+        ${liked.length ? `<section class="card"><div class="card-head"><h2>Opportunities they’re interested in</h2></div><ul class="cv-liked">${liked.map((p) => `<li><b>${esc(p.title)}</b><small>${esc(ago(p.created_at))}</small></li>`).join('')}</ul></section>` : ''}
+        <p class="offer-note"><a href="#creators">← Back to all creators</a></p>`;
+    }
+
     function dealView(id) {
       const d = dealById(id);
       if (!d) return empty('i-inbox', 'Offer not found', '', '<a class="a-btn a-btn--dark a-btn--sm" href="#deals">All offers</a>');
@@ -1298,6 +1372,12 @@ ${autoCard(ready, queued)}
           subtitle = j ? brandById(j.brand_id).name || '' : '';
           html = jobView(arg);
         }
+      } else if (view === 'creator') {
+        nav = 'creators';
+        const c = creatorById(arg);
+        title = c && c.id ? c.full_name || c.email || 'Creator' : 'Creator';
+        subtitle = c && c.id ? [c.niche, c.city].filter(Boolean).join(' · ') : '';
+        html = creatorView(arg);
       } else if (view === 'deal') {
         nav = 'deals';
         const d = dealById(arg);
