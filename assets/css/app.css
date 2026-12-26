@@ -899,3 +899,18 @@ a.a-stat:hover { border-color: rgba(255, 90, 31, 0.4); transform: translateY(-2p
 .acct-strip span.is-off { background: #f3f0ec; color: var(--muted); }
 .acct-strip .i { width: 15px; height: 15px; }
 .sender-sub { font-size: 15px; margin: 18px 0 8px; }
+
+/* Admin sidebar: folding groups */
+.nav-group summary { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; font-size: 14.5px; font-weight: 600; cursor: pointer; list-style: none; user-select: none; }
+.nav-group summary::-webkit-details-marker { display: none; }
+.nav-group summary:hover { background: var(--app-bg); }
+.nav-group summary .i { font-size: 18px; color: var(--muted); }
+.nav-group.has-current > summary .i { color: var(--accent-ink); }
+.nav-chev { width: 16px; height: 16px; flex: none; margin-left: auto; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.2s; }
+.nav-group summary .count { margin-left: auto; }
+.nav-group summary .count:not([hidden]) + .nav-chev { margin-left: 8px; }
+.nav-group[open] .nav-chev { transform: rotate(180deg); }
+.nav-group[open] summary .count { display: none; }
+.nav-group[open] summary .count + .nav-chev { margin-left: auto; }
+.nav-group-items { display: grid; gap: 2px; margin: 2px 0 6px 14px; padding-left: 10px; border-left: 1px solid var(--app-line); }
+.nav-group-items a { padding-top: 8px; padding-bottom: 8px; font-size: 14px; }

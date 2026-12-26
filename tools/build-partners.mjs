@@ -1381,9 +1381,24 @@ ${authSide(base, 'Welcome back. <em>Your offers are waiting.</em>', [
 `;
 };
 
-const appNav = (items) =>
+const navLink = ([view, ico, text, count]) =>
+  `<a href="#${view}" data-view="${view}">${icon(ico)}<span>${text}</span>${count ? `<span class="count" data-count="${view}" hidden></span>` : ''}</a>`;
+// Items are links ([view, icon, text, hasCount]) or groups ({ group, id, icon, items }).
+// The sidebar folds groups; the phone pill bar (flat) lists every link.
+const flatNav = (items) => items.flatMap((x) => (Array.isArray(x) ? [x] : x.items));
+const appNav = (items) => flatNav(items).map(navLink).join('\n        ');
+const sideNav = (items) =>
   items
-    .map(([view, ico, text, count]) => `<a href="#${view}" data-view="${view}">${icon(ico)}<span>${text}</span>${count ? `<span class="count" data-count="${view}" hidden></span>` : ''}</a>`)
+    .map((x) =>
+      Array.isArray(x)
+        ? navLink(x)
+        : `<details class="nav-group" data-nav-group="${x.id}">
+          <summary>${icon(x.icon)}<span>${x.group}</span><span class="count" data-group-count="${x.id}" hidden></span><svg class="nav-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <div class="nav-group-items">
+          ${x.items.map(navLink).join('\n          ')}
+          </div>
+        </details>`,
+    )
     .join('\n        ');
 
 const appPage = ({ kind }) => {
@@ -1393,17 +1408,38 @@ const appPage = ({ kind }) => {
   const items = isAdmin
     ? [
         ['overview', 'i-grid', 'Overview', false],
-        ['jobs', 'i-briefcase', 'Jobs', false],
-        ['brands', 'i-layers', 'Brands', false],
-        ['creators', 'i-users', 'Creators', true],
-        ['review', 'i-play', 'Review', true],
-        ['deals', 'i-inbox', 'Offers', true],
-        ['payouts', 'i-wallet', 'Payouts', true],
-        ['posts', 'i-megaphone', 'Opportunities', false],
-        ['invites', 'i-mail', 'Creator invites', false],
-        ['brandinvites', 'i-briefcase', 'Brand invites', false],
-        ['senders', 'i-gear', 'Senders', false],
-        ['connect', 'i-link', 'Claude connector', false],
+        {
+          group: 'Brand deals',
+          id: 'deals',
+          icon: 'i-briefcase',
+          items: [
+            ['jobs', 'i-briefcase', 'Jobs', false],
+            ['brands', 'i-layers', 'Brands', false],
+            ['deals', 'i-inbox', 'Offers', true],
+            ['review', 'i-play', 'Review', true],
+            ['payouts', 'i-wallet', 'Payouts', true],
+          ],
+        },
+        {
+          group: 'Creators',
+          id: 'creators',
+          icon: 'i-users',
+          items: [
+            ['creators', 'i-users', 'All creators', true],
+            ['posts', 'i-megaphone', 'Opportunities', false],
+          ],
+        },
+        {
+          group: 'Cold emailing',
+          id: 'email',
+          icon: 'i-mail',
+          items: [
+            ['invites', 'i-mail', 'Creator invites', false],
+            ['brandinvites', 'i-briefcase', 'Brand invites', false],
+            ['senders', 'i-gear', 'Senders', false],
+            ['connect', 'i-link', 'Claude connector', false],
+          ],
+        },
         ['chat', 'i-chat', 'Chat', true],
       ]
     : isBrand
@@ -1445,7 +1481,7 @@ const appPage = ({ kind }) => {
       ${aBrand(`${base}${meta.home}`)}
       <span class="app-side-tag">${meta.tag}</span>
       <nav class="app-nav" aria-label="Dashboard">
-        ${appNav(items)}
+        ${sideNav(items)}
       </nav>
       <div class="app-side-help">
         <b>${help[0]}</b>

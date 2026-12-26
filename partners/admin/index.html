@@ -110,17 +110,32 @@
       <span class="app-side-tag">Team admin</span>
       <nav class="app-nav" aria-label="Dashboard">
         <a href="#overview" data-view="overview"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span>Overview</span></a>
-        <a href="#jobs" data-view="jobs"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Jobs</span></a>
-        <a href="#brands" data-view="brands"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>Brands</span></a>
-        <a href="#creators" data-view="creators"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span>Creators</span><span class="count" data-count="creators" hidden></span></a>
-        <a href="#review" data-view="review"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Review</span><span class="count" data-count="review" hidden></span></a>
-        <a href="#deals" data-view="deals"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg><span>Offers</span><span class="count" data-count="deals" hidden></span></a>
-        <a href="#payouts" data-view="payouts"><svg class="i" aria-hidden="true"><use href="#i-wallet"/></svg><span>Payouts</span><span class="count" data-count="payouts" hidden></span></a>
-        <a href="#posts" data-view="posts"><svg class="i" aria-hidden="true"><use href="#i-megaphone"/></svg><span>Opportunities</span></a>
-        <a href="#invites" data-view="invites"><svg class="i" aria-hidden="true"><use href="#i-mail"/></svg><span>Creator invites</span></a>
-        <a href="#brandinvites" data-view="brandinvites"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Brand invites</span></a>
-        <a href="#senders" data-view="senders"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg><span>Senders</span></a>
-        <a href="#connect" data-view="connect"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg><span>Claude connector</span></a>
+        <details class="nav-group" data-nav-group="deals">
+          <summary><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Brand deals</span><span class="count" data-group-count="deals" hidden></span><svg class="nav-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <div class="nav-group-items">
+          <a href="#jobs" data-view="jobs"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Jobs</span></a>
+          <a href="#brands" data-view="brands"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>Brands</span></a>
+          <a href="#deals" data-view="deals"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg><span>Offers</span><span class="count" data-count="deals" hidden></span></a>
+          <a href="#review" data-view="review"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Review</span><span class="count" data-count="review" hidden></span></a>
+          <a href="#payouts" data-view="payouts"><svg class="i" aria-hidden="true"><use href="#i-wallet"/></svg><span>Payouts</span><span class="count" data-count="payouts" hidden></span></a>
+          </div>
+        </details>
+        <details class="nav-group" data-nav-group="creators">
+          <summary><svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span>Creators</span><span class="count" data-group-count="creators" hidden></span><svg class="nav-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <div class="nav-group-items">
+          <a href="#creators" data-view="creators"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span>All creators</span><span class="count" data-count="creators" hidden></span></a>
+          <a href="#posts" data-view="posts"><svg class="i" aria-hidden="true"><use href="#i-megaphone"/></svg><span>Opportunities</span></a>
+          </div>
+        </details>
+        <details class="nav-group" data-nav-group="email">
+          <summary><svg class="i" aria-hidden="true"><use href="#i-mail"/></svg><span>Cold emailing</span><span class="count" data-group-count="email" hidden></span><svg class="nav-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+          <div class="nav-group-items">
+          <a href="#invites" data-view="invites"><svg class="i" aria-hidden="true"><use href="#i-mail"/></svg><span>Creator invites</span></a>
+          <a href="#brandinvites" data-view="brandinvites"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Brand invites</span></a>
+          <a href="#senders" data-view="senders"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg><span>Senders</span></a>
+          <a href="#connect" data-view="connect"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg><span>Claude connector</span></a>
+          </div>
+        </details>
         <a href="#chat" data-view="chat"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span>Chat</span><span class="count" data-count="chat" hidden></span></a>
       </nav>
       <div class="app-side-help">
@@ -148,10 +163,10 @@
         <a href="#overview" data-view="overview"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg><span>Overview</span></a>
         <a href="#jobs" data-view="jobs"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Jobs</span></a>
         <a href="#brands" data-view="brands"><svg class="i" aria-hidden="true"><use href="#i-layers"/></svg><span>Brands</span></a>
-        <a href="#creators" data-view="creators"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span>Creators</span><span class="count" data-count="creators" hidden></span></a>
-        <a href="#review" data-view="review"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Review</span><span class="count" data-count="review" hidden></span></a>
         <a href="#deals" data-view="deals"><svg class="i" aria-hidden="true"><use href="#i-inbox"/></svg><span>Offers</span><span class="count" data-count="deals" hidden></span></a>
+        <a href="#review" data-view="review"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Review</span><span class="count" data-count="review" hidden></span></a>
         <a href="#payouts" data-view="payouts"><svg class="i" aria-hidden="true"><use href="#i-wallet"/></svg><span>Payouts</span><span class="count" data-count="payouts" hidden></span></a>
+        <a href="#creators" data-view="creators"><svg class="i" aria-hidden="true"><use href="#i-users"/></svg><span>All creators</span><span class="count" data-count="creators" hidden></span></a>
         <a href="#posts" data-view="posts"><svg class="i" aria-hidden="true"><use href="#i-megaphone"/></svg><span>Opportunities</span></a>
         <a href="#invites" data-view="invites"><svg class="i" aria-hidden="true"><use href="#i-mail"/></svg><span>Creator invites</span></a>
         <a href="#brandinvites" data-view="brandinvites"><svg class="i" aria-hidden="true"><use href="#i-briefcase"/></svg><span>Brand invites</span></a>

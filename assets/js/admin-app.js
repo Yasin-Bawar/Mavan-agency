@@ -1543,12 +1543,51 @@ ${autoCard(ready, queued)}
       set('payouts', readyToPay().length);
       set('chat', state.chats.filter(chatWaiting).length);
       set('deals', state.deals.filter((d) => (state.msgs.filter((m) => m.deal_id === d.id).slice(-1)[0] || {}).from_team === false).length);
+      syncNavGroups();
       document.title = `${title} | Mavan admin`;
       const form = $('#job-form');
       if (form) updateMargin(form);
       if (route.view === 'chat') afterChatRender();
       hydrateMedia(sb, $('#view')).catch(() => {});
     }
+    // Sidebar groups: the one holding the current page opens; the rest stay as the team left them.
+    // A folded group shows the total of the counts inside it.
+    const navSaved = () => {
+      try {
+        return JSON.parse(localStorage.getItem('mavan-nav-groups') || '{}') || {};
+      } catch {
+        return {};
+      }
+    };
+    function syncNavGroups() {
+      const saved = navSaved();
+      $$('.nav-group').forEach((g) => {
+        const here = !!g.querySelector('[aria-current="page"]');
+        g.classList.toggle('has-current', here);
+        if (here) g.open = true;
+        else if (g.dataset.navGroup in saved) g.open = !!saved[g.dataset.navGroup];
+        const total = $$('.nav-group-items .count', g).reduce((n, el) => n + (el.hidden ? 0 : Number(el.textContent) || 0), 0);
+        const badge = g.querySelector('[data-group-count]');
+        if (badge) {
+          badge.textContent = total;
+          badge.hidden = !total;
+        }
+      });
+    }
+    $$('.nav-group').forEach((g) =>
+      g.querySelector('summary').addEventListener('click', () => {
+        // Remember what the team opens or closes by hand (after the click toggles it)
+        setTimeout(() => {
+          const saved = navSaved();
+          saved[g.dataset.navGroup] = g.open;
+          try {
+            localStorage.setItem('mavan-nav-groups', JSON.stringify(saved));
+          } catch {
+            /* private mode: just don't remember */
+          }
+        });
+      }),
+    );
     const go = () => {
       const [path, query = ''] = location.hash.replace('#', '').split('?');
       const [view, arg = '', sub = ''] = path.split('/');
@@ -1567,6 +1606,7 @@ ${autoCard(ready, queued)}
         el.textContent = n;
         el.hidden = !n;
       });
+      syncNavGroups();
     }
     // Re-draw the chat page without losing what's being typed
     function rerenderChat() {
