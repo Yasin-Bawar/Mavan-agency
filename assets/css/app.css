@@ -876,3 +876,19 @@ a.a-stat:hover { border-color: rgba(255, 90, 31, 0.4); transform: translateY(-2p
 .cv-liked { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .cv-liked small { color: var(--muted); margin-left: 8px; }
 @media (max-width: 640px) { .cv-row { grid-template-columns: 1fr; gap: 2px; } }
+
+/* Admin: senders */
+.sender-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.sender-card.is-off { opacity: .7; }
+.sender-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.sender-head b { display: block; font-size: 17px; }
+.sender-head span:not(.a-pill) { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.sender-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.sender-actions .link--danger { margin-left: auto; }
+.sender-steps li { margin-bottom: 8px; }
+.auto-form .field--wide { grid-column: 1 / -1; }
+.is-bad { color: #b42318; }
+@media (max-width: 640px) { .sender-list { grid-template-columns: 1fr; } }
+.sender-actions .link--danger { background: none; border: 0; padding: 6px 4px; color: #b42318; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.sender-actions .link--danger:hover { text-decoration: underline; }
+.auto-form .hint a { color: var(--accent-ink); font-weight: 600; }

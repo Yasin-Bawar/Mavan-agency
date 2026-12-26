@@ -31,6 +31,7 @@
     posts: ['Opportunities', 'Open briefs and updates every creator sees.'],
     invites: ['Creator invites', 'Import your list and Mavan emails each creator a personal invite to join.'],
     brandinvites: ['Brand invites', 'Import your list of businesses and Mavan emails each one a personal pitch for creator campaigns.'],
+    senders: ['Senders', 'The email addresses invites go out from. Choose one for each list on the invite pages.'],
     chat: ['Chat', 'Live chats from the website. New messages show up here straight away.'],
   };
   const CHAT_TOPICS = { websites: 'Websites & software', brand: 'Brand', creator: 'Creator', other: 'Other' };
@@ -397,6 +398,7 @@ You can join in 2 minutes: {join_link}`];
         ]);
         const rows = camps.error ? [] : camps.data || [];
         state.campaigns = { creator: rows.find((r) => r.id === 1) || null, brand: rows.find((r) => r.id === 2) || null };
+        await loadSenders();
         // Before the latest creators.sql the stats function takes no list name
         const creatorStats = sc.error ? await sb.rpc('invite_stats') : sc;
         state.statsByKind = { creator: creatorStats.error ? null : creatorStats.data, brand: sbr.error ? null : sbr.data };
@@ -408,6 +410,16 @@ You can join in 2 minutes: {join_link}`];
       }
       setInviteKind(state.ik);
     }
+    // Sending addresses (Senders page). Missing until the latest creators.sql has run.
+    async function loadSenders() {
+      const [list, st] = await Promise.all([sb.from('invite_senders').select('*').order('created_at'), sb.rpc('invite_sender_stats')]);
+      state.sendersMissing = !!list.error;
+      state.senders = list.error ? [] : list.data || [];
+      state.senderStats = st.error ? [] : st.data || [];
+    }
+    const senderById = (id) => (state.senders || []).find((x) => x.id === id) || null;
+    const senderLine = (x) => `${x.from_name} <${x.email}>`;
+
     // Which list the invites page shows: its rows, email, campaign and stats
     function setInviteKind(kind) {
       state.ik = kind === 'brand' ? 'brand' : 'creator';
@@ -595,8 +607,18 @@ You can join in 2 minutes: {join_link}`];
       const zone = (ZONES.find(([z]) => z === c.timezone) || [c.timezone, c.timezone])[1];
       const when = `${c.weekdays_only ? 'Monday to Friday' : 'Every day'}, ${hourLabel(c.start_hour)}–${hourLabel(c.end_hour)} ${esc(zone)} time`;
       const done = !c.active && /^Done/.test(c.paused_reason || '');
+      const hasPace = 'pace' in c;
+      const spread = c.pace === 'spread';
+      const gap = Math.max(1, Math.round(((c.end_hour - c.start_hour) * 60) / Math.max(1, st.today_limit || c.daily_limit)));
+      const how = spread
+        ? `Spread through your sending hours: about one every ${gap === 1 ? 'minute' : `${gap} minutes`}.`
+        : 'They go out right away, one after another, and new ones are picked up every minute.';
+      const snd = c.sender_id ? senderById(c.sender_id) : null;
+      const fromNote = st.sender
+        ? ` From ${esc(st.sender.email)}: ${st.sender.sent} of ${st.sender.limit} today across both lists.`
+        : '';
       const status = c.active
-        ? `<div class="auto-status auto-status--on"><span class="auto-dot"></span><div><b>Sending automatically</b><small>Today: ${st.today_sent ?? 0} of ${st.today_limit ?? c.daily_limit} sent. ${when}. They go out right away, one after another, and new ones are picked up every minute. You can close this page.</small></div></div>`
+        ? `<div class="auto-status auto-status--on"><span class="auto-dot"></span><div><b>Sending automatically</b><small>Today: ${st.today_sent ?? 0} of ${st.today_limit ?? c.daily_limit} sent.${fromNote} ${when}. ${how} You can close this page.</small></div></div>`
         : done
           ? `<div class="auto-status auto-status--done">${icon('i-check')}<div><b>All sent</b><small>${esc(c.paused_reason)}</small></div></div>`
           : c.paused_reason
@@ -612,6 +634,14 @@ You can join in 2 minutes: {join_link}`];
             ${status}
             ${queued ? `<p class="offer-note invite-plan">${planText(c, queued)}</p>` : ''}
             <form class="auto-form" data-campaign novalidate>
+              ${'sender_id' in c ? `<div class="field field--wide"><label for="ac-sender">Send from</label><select id="ac-sender" name="sender_id">
+                <option value="">Default address (set on the website)</option>
+                ${(state.senders || []).map((x) => `<option value="${esc(x.id)}"${x.id === c.sender_id ? ' selected' : ''}${x.active ? '' : ' disabled'}>${esc(senderLine(x))}${x.active ? '' : ' (turned off)'}</option>`).join('')}
+              </select><small class="hint">${snd ? `Replies go to ${esc(snd.reply_to || 'hello@mavan.app')}. ` : ''}<a href="#senders">Add or manage senders</a></small></div>` : ''}
+              ${hasPace ? `<div class="field field--wide"><label for="ac-pace">Pace</label><select id="ac-pace" name="pace">
+                <option value="spread"${spread ? ' selected' : ''}>Spread through the sending hours (recommended)</option>
+                <option value="now"${spread ? '' : ' selected'}>All at once, as fast as possible</option>
+              </select></div>` : ''}
               <div class="field"><label for="ac-limit">Most per day</label><input id="ac-limit" name="daily_limit" type="number" min="1" max="500" step="1" value="${esc(c.daily_limit)}" inputmode="numeric"></div>
               <div class="field"><label for="ac-start">From</label><select id="ac-start" name="start_hour">${Array.from({ length: 24 }, (_, h) => opt(h, c.start_hour, hourLabel(h))).join('')}</select></div>
               <div class="field"><label for="ac-end">Until</label><select id="ac-end" name="end_hour">${Array.from({ length: 24 }, (_, h) => opt(h + 1, c.end_hour, hourLabel(h + 1))).join('')}</select></div>
@@ -810,6 +840,49 @@ You can join in 2 minutes: {join_link}`];
                 </tr>`;
               })
               .join('')}</tbody></table></div>` : empty('i-users', 'No creators here yet', 'New sign-ups appear here, and you get an email for each one.')}
+          </section>`;
+      },
+
+      senders() {
+        if (state.invitesMissing || state.sendersMissing) {
+          return empty('i-gear', 'Run the latest database update first', 'Open Supabase › SQL Editor, paste all of supabase/creators.sql and press Run. Then reload this page.');
+        }
+        const stat = (id) => (state.senderStats || []).find((x) => x.id === id) || {};
+        const used = (id) => ['creator', 'brand'].filter((k) => state.campaigns[k] && state.campaigns[k].sender_id === id).map((k) => (k === 'brand' ? 'Brand invites' : 'Creator invites'));
+        const total = (state.senders || []).filter((x) => x.active).reduce((n, x) => n + (stat(x.id).today_limit ?? x.daily_limit), 0);
+        return `
+          <div class="toolbar"><button type="button" class="a-btn a-btn--accent" data-sender-edit="">${icon('i-plus')}Add a sender</button>
+            <span class="offer-note">${state.senders.length ? `Together they can send up to <b>${total}</b> a day right now.` : 'Add an address on a domain you’ve verified in Resend, for example hello@mavan-partners.com.'}</span></div>
+          ${state.senders.length ? `<div class="sender-list">${state.senders
+            .map((x) => {
+              const t = stat(x.id);
+              const lists = used(x.id);
+              return `<section class="card sender-card${x.active ? '' : ' is-off'}" data-sender="${esc(x.id)}">
+                <div class="sender-head"><div><b>${esc(x.from_name)}</b><span>${esc(x.email)}</span></div>
+                  ${x.active ? '<span class="a-pill a-pill--ok">On</span>' : '<span class="a-pill">Off</span>'}</div>
+                <dl class="cv-list">
+                  <div class="cv-row"><dt>Replies go to</dt><dd>${esc(x.reply_to || 'hello@mavan.app (default)')}</dd></div>
+                  <div class="cv-row"><dt>Today</dt><dd><b>${t.today_sent ?? 0}</b> of ${t.today_limit ?? x.daily_limit} sent<small>${x.warmup && (t.today_limit ?? x.daily_limit) < x.daily_limit ? `Warming up: rises by 10 a day until ${x.daily_limit}` : `Most per day: ${x.daily_limit}, both lists together`}</small></dd></div>
+                  <div class="cv-row"><dt>Last 7 days</dt><dd>${t.week_sent ?? 0} sent${t.week_bounced ? ` · <span class="is-bad">${t.week_bounced} bounced</span>` : ''}<small>${t.total_sent ?? 0} sent in total</small></dd></div>
+                  <div class="cv-row"><dt>Used by</dt><dd>${lists.length ? esc(lists.join(' and ')) : '<span class="cv-none">Not chosen on an invite page yet</span>'}</dd></div>
+                </dl>
+                <div class="sender-actions">
+                  <button type="button" class="a-btn a-btn--ghost a-btn--sm" data-sender-test="${esc(x.id)}">${icon('i-mail')}Send me a test</button>
+                  <button type="button" class="a-btn a-btn--ghost a-btn--sm" data-sender-edit="${esc(x.id)}">Edit</button>
+                  <button type="button" class="a-btn a-btn--ghost a-btn--sm" data-sender-toggle="${esc(x.id)}">${x.active ? 'Turn off' : 'Turn on'}</button>
+                  <button type="button" class="link link--danger" data-sender-delete="${esc(x.id)}">Delete</button>
+                </div>
+              </section>`;
+            })
+            .join('')}</div>` : ''}
+          <section class="card"><div class="card-head"><h2>Adding a new domain</h2></div>
+            <ol class="tips sender-steps">
+              <li><b>In Resend › Domains</b>, add the domain (for example <code>mavan-partners.com</code>) and add the DNS records it shows at your domain provider. Wait until it says <i>Verified</i>. Turn off open and click tracking for it.</li>
+              <li><b>At your domain provider</b>, also add DMARC: name <code>_dmarc</code>, type TXT, value <code>v=DMARC1; p=none;</code></li>
+              <li><b>Here</b>, press <i>Add a sender</i>, use an address on that domain, keep warm-up on, and press <i>Send me a test</i>.</li>
+              <li><b>On Creator invites or Brand invites</b>, choose it under <i>Send from</i>, then press <i>Check sending setup</i>.</li>
+            </ol>
+            <p class="offer-note">Resend’s free plan allows <b>one domain</b> and <b>100 emails a day</b> in total. To send from a second domain or more than 100 a day, upgrade Resend (Pro). The same Resend key sends from every verified domain, so nothing changes on the website. A brand-new domain should warm up: start at 20 a day and rise slowly, or invites land in spam.</p>
           </section>`;
       },
 
@@ -1819,7 +1892,7 @@ ${autoCard(ready, queued)}
       const res = await fetch(`${M.base}api/invites`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` },
-        body: JSON.stringify({ template: state.tpl, kind: state.ik, ...payload }),
+        body: JSON.stringify({ template: state.tpl, kind: state.ik, sender_id: (state.campaign && state.campaign.sender_id) || '', ...payload }),
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok || !out.ok) throw new Error(out.error || `Something went wrong (${res.status}). Please try again.`);
@@ -1899,7 +1972,7 @@ ${autoCard(ready, queued)}
       busy(btn, true);
       try {
         const out = await inviteApi({ action: 'test', id: sampleId() });
-        toast(`Test sent to ${out.to}. Check your inbox (and spam).`);
+        toast(`Test sent to ${out.to}${out.from ? ` from ${out.from}` : ''}. Check your inbox (and spam).`);
       } catch (err) {
         toast(friendly(err), true);
       }
@@ -1943,13 +2016,70 @@ ${autoCard(ready, queued)}
       return true;
     }
 
+    async function editSender(id) {
+      const x = id ? senderById(id) : null;
+      const ok = await modal({
+        title: x ? 'Edit sender' : 'Add a sender',
+        sub: 'Use an address on a domain that shows Verified in Resend › Domains.',
+        submit: x ? 'Save' : 'Add sender',
+        body: `
+          <div class="form-grid">
+            <div class="field"><label for="sd-n">From name</label><input id="sd-n" name="from_name" maxlength="60" required value="${esc(x ? x.from_name : 'Mavan Creator Partnerships')}"><small class="hint">What people see in their inbox</small></div>
+            <div class="field"><label for="sd-e">Email address</label><input id="sd-e" name="email" type="email" maxlength="120" required value="${esc(x ? x.email : '')}" placeholder="hello@mavan-partners.com"></div>
+            <div class="field"><label for="sd-r">Replies go to <span class="opt">(optional)</span></label><input id="sd-r" name="reply_to" type="email" maxlength="120" value="${esc(x ? x.reply_to : 'hello@mavan.app')}" placeholder="hello@mavan.app"><small class="hint">An inbox you read. Empty: hello@mavan.app</small></div>
+            <div class="field"><label for="sd-l">Most per day</label><input id="sd-l" name="daily_limit" type="number" min="1" max="500" required value="${esc(x ? x.daily_limit : 100)}" inputmode="numeric"><small class="hint">From this address, both lists together</small></div>
+          </div>
+          <label class="a-check"><input type="checkbox" name="warmup" ${!x || x.warmup ? 'checked' : ''}><span>Warm up slowly: 20 on the first day, then 10 more each day until the limit (keep this on for a new domain)</span></label>`,
+        onSubmit: async (_f, d) => {
+          const email = String(d.email || '').trim().toLowerCase();
+          const reply = String(d.reply_to || '').trim().toLowerCase();
+          const re = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+          if (!re.test(email)) throw new Error('Enter a valid email address to send from.');
+          if (reply && !re.test(reply)) throw new Error('Enter a valid reply-to address, or leave it empty.');
+          const row = {
+            from_name: String(d.from_name || '').replace(/[<>"\r\n]/g, '').trim().slice(0, 60),
+            email,
+            reply_to: reply,
+            daily_limit: Math.min(500, Math.max(1, Math.round(Number(d.daily_limit) || 100))),
+            warmup: !!d.warmup,
+          };
+          if (!row.from_name) throw new Error('Enter the name people will see.');
+          const { error } = x ? await sb.from('invite_senders').update(row).eq('id', x.id) : await sb.from('invite_senders').insert({ ...row, active: true });
+          if (error) throw new Error(/duplicate|unique/i.test(error.message) ? 'That address is already a sender.' : friendly(error));
+        },
+      });
+      if (!ok) return;
+      await loadSenders();
+      toast(x ? 'Sender saved.' : 'Sender added. Press “Send me a test”, then choose it on an invite page.');
+      render();
+    }
+
+    async function deleteSender(id) {
+      const x = senderById(id);
+      const lists = ['creator', 'brand'].filter((k) => state.campaigns[k] && state.campaigns[k].sender_id === id);
+      const ok = await modal({
+        title: `Delete ${x.email}?`,
+        sub: lists.length ? `${lists.map((k) => (k === 'brand' ? 'Brand invites' : 'Creator invites')).join(' and ')} will send from the default address instead.` : 'Invites already sent from it stay in the history.',
+        submit: 'Delete sender',
+        tone: 'dark',
+        body: '',
+        onSubmit: async () => {
+          const { error } = await sb.from('invite_senders').delete().eq('id', id);
+          if (error) throw error;
+        },
+      });
+      if (!ok) return;
+      await refresh();
+      toast('Sender deleted.');
+    }
+
     async function startSending() {
       const queued = state.invites.filter((i) => i.status === 'new').length;
       if (!queued) return toast(`Add ${state.ik === 'brand' ? 'brands' : 'creators'} to the list first.`, true);
       const c = state.campaign;
       const ok = await modal({
         title: 'Start sending invites?',
-        sub: `Up to ${c.daily_limit} a day${c.warmup ? ' (starting at 20 while your domain warms up)' : ''}, ${c.weekdays_only ? 'Monday to Friday' : 'every day'} between ${hourLabel(c.start_hour)} and ${hourLabel(c.end_hour)}. Each person gets one email, written from their details. You can pause any time.`,
+        sub: `Up to ${c.daily_limit} a day${c.warmup ? ' (starting at 20 while your domain warms up)' : ''}, ${c.weekdays_only ? 'Monday to Friday' : 'every day'} between ${hourLabel(c.start_hour)} and ${hourLabel(c.end_hour)}${c.pace === 'spread' ? ', spread evenly through those hours' : ''}. Sent from ${esc(c.sender_id && senderById(c.sender_id) ? senderLine(senderById(c.sender_id)) : 'the default address')}. Each person gets one email, written from their details. You can pause any time.`,
         submit: 'Start sending',
         body: `<p class="offer-note">${queued} waiting. The first ones: ${state.invites.filter((i) => i.status === 'new').slice(-3).map((i) => esc(i.email)).join(', ')}.</p>
           <label class="a-check"><input type="checkbox" name="confirm" required><span>These people made their email public for business or gave it to us, I’ve sent myself a test, and my domain is verified in Resend.</span></label>`,
@@ -2047,6 +2177,26 @@ ${autoCard(ready, queued)}
       if (t('[data-preview]')) return previewInvite();
       if ((el = t('[data-invite-email]'))) return previewInvite(el.closest('[data-invite]').dataset.invite);
       if (t('[data-campaign-start]')) return startSending();
+      if ((el = t('[data-sender-edit]'))) return editSender(el.dataset.senderEdit);
+      if ((el = t('[data-sender-toggle]'))) {
+        const x = senderById(el.dataset.senderToggle);
+        const { error } = await sb.from('invite_senders').update({ active: !x.active }).eq('id', x.id);
+        if (error) return toast(friendly(error), true);
+        toast(x.active ? `${x.email} turned off. Lists using it pause until you turn it back on or choose another.` : `${x.email} turned on.`);
+        await loadSenders();
+        return render();
+      }
+      if ((el = t('[data-sender-delete]'))) return deleteSender(el.dataset.senderDelete);
+      if ((el = t('[data-sender-test]'))) {
+        busy(el, true);
+        try {
+          const out = await inviteApi({ action: 'test', kind: 'creator', template: state.tpls.creator, sender_id: el.dataset.senderTest, id: '' });
+          toast(`Test sent to ${out.to} from ${out.from}. Check your inbox (and spam).`);
+        } catch (err) {
+          toast(friendly(err), true);
+        }
+        return busy(el, false);
+      }
       if (t('[data-campaign-pause]')) {
         if (await saveCampaign({ active: false, paused_reason: 'Paused by you. Press Start again to carry on where you left off.' }, 'Sending paused.')) render();
         return;
@@ -2209,6 +2359,8 @@ ${autoCard(ready, queued)}
           weekdays_only: f.weekdays_only.checked,
           warmup: f.warmup.checked,
         };
+        if (f.sender_id) patch.sender_id = f.sender_id.value || null;
+        if (f.pace) patch.pace = f.pace.value === 'now' ? 'now' : 'spread';
         if (patch.end_hour <= patch.start_hour) {
           toast('“Until” has to be later than “From”.', true);
           return render();

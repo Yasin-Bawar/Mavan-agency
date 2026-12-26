@@ -1407,7 +1407,7 @@ grant select on public.email_optouts to authenticated;
 -- Take up to p_limit invites that can be sent (not sent yet, not unsubscribed, not
 -- already a creator) and mark them 'sending' so two tabs can't send them twice.
 drop function if exists public.claim_invites(uuid[], int);
-create or replace function public.claim_invites(p_ids uuid[], p_limit int default 50)
+create or replace function public.claim_invites(p_ids uuid[], p_limit int default 50, p_sender uuid default null)
 returns table (id uuid, email text, first_name text, handle text, platform text, niche text, city text, source text, token uuid, kind text, company text, website text)
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
@@ -1423,7 +1423,8 @@ begin
   from public.email_optouts o
   where i.id = any (p_ids) and i.status in ('new', 'failed') and o.email = i.email;
   return query
-  update public.invites i set status = 'sending', error = '', claimed_at = now()
+  update public.invites i set status = 'sending', error = '', claimed_at = now(),
+    sender_id = (select se.id from public.invite_senders se where se.id = p_sender)
   where i.id in (
     select x.id from public.invites x
     where x.id = any (p_ids) and x.status in ('new', 'failed')
@@ -1479,10 +1480,10 @@ begin
 end;
 $$;
 
-revoke all on function public.claim_invites(uuid[], int) from public, anon;
+revoke all on function public.claim_invites(uuid[], int, uuid) from public, anon;
 revoke all on function public.finish_invites(jsonb) from public, anon;
 revoke all on function public.unsubscribe_invite(uuid) from public;
-grant execute on function public.claim_invites(uuid[], int) to authenticated;
+grant execute on function public.claim_invites(uuid[], int, uuid) to authenticated;
 grant execute on function public.finish_invites(jsonb) to authenticated;
 grant execute on function public.unsubscribe_invite(uuid) to anon, authenticated;
 
@@ -1514,6 +1515,59 @@ alter table public.invite_campaign drop constraint if exists invite_campaign_id_
 alter table public.invite_campaign add constraint invite_campaign_id_check check (id in (1, 2));
 alter table public.invite_campaign add column if not exists kind text generated always as (case when id = 2 then 'brand' else 'creator' end) stored;
 insert into public.invite_campaign (id) values (1), (2) on conflict do nothing;
+
+-- Addresses invites can be sent from (each domain must be verified in Resend).
+-- A list with no sender uses the website's default address (INVITE_FROM / INVITE_FROM_BRANDS).
+create table if not exists public.invite_senders (
+  id          uuid primary key default gen_random_uuid(),
+  from_name   text not null check (char_length(from_name) between 1 and 60 and from_name !~ '[<>"\r\n]'),
+  email       text not null unique check (char_length(email) <= 120 and email ~ '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$'),
+  reply_to    text not null default '' check (reply_to = '' or (char_length(reply_to) <= 120 and reply_to ~ '^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$')),
+  daily_limit int not null default 100 check (daily_limit between 1 and 500),
+  warmup      boolean not null default true,
+  started_on  date,
+  active      boolean not null default true,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+alter table public.invite_senders enable row level security;
+drop policy if exists "invite senders: admin" on public.invite_senders;
+create policy "invite senders: admin" on public.invite_senders for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+grant select, insert, update, delete on public.invite_senders to authenticated;
+
+create or replace function private.invite_senders_before_write()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.email := lower(btrim(new.email));
+  new.reply_to := lower(btrim(coalesce(new.reply_to, '')));
+  new.from_name := btrim(new.from_name);
+  new.updated_at := now();
+  if tg_op = 'UPDATE' then
+    new.id := old.id;
+    new.created_at := old.created_at;
+    -- A new address starts its warm-up again
+    if new.email <> old.email then new.started_on := null; end if;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists invite_senders_before_write on public.invite_senders;
+create trigger invite_senders_before_write before insert or update on public.invite_senders
+  for each row execute function private.invite_senders_before_write();
+
+-- Which address each list sends from, and how fast
+alter table public.invite_campaign add column if not exists sender_id uuid references public.invite_senders (id) on delete set null;
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'invite_campaign' and column_name = 'pace') then
+    alter table public.invite_campaign add column pace text not null default 'now' check (pace in ('now', 'spread'));
+    -- Brand invites spread through the sending hours instead of going out all at once
+    update public.invite_campaign set pace = 'spread' where id = 2;
+  end if;
+end $$;
+-- Which address each invite went out from (counts towards that address's daily limit)
+alter table public.invites add column if not exists sender_id uuid references public.invite_senders (id) on delete set null;
 -- Dec 2026: invites no longer mention fees, contracts or agreements (the team covers
 -- terms in person), and say Mavan is based in Hamilton, Ontario
 update public.invite_campaign
@@ -1565,6 +1619,46 @@ returns int language sql stable set search_path = '' as $$
     else c.daily_limit end;
 $$;
 
+create or replace function private.invite_sender_limit(s public.invite_senders, p_day date)
+returns int language sql stable set search_path = '' as $$
+  select case when s.warmup
+    then least(s.daily_limit, 20 + 10 * greatest(0, p_day - coalesce(s.started_on, p_day)))
+    else s.daily_limit end;
+$$;
+
+-- How many an address has sent today, both lists together
+create or replace function private.invite_sender_sent(p_sender uuid, p_tz text)
+returns int language sql stable set search_path = '' as $$
+  select count(*)::int from public.invites
+  where sender_id = p_sender and claimed_at is not null
+    and (claimed_at at time zone p_tz)::date = (now() at time zone p_tz)::date;
+$$;
+
+-- Numbers for the Senders page
+create or replace function public.invite_sender_stats()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_tz text;
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can see this';
+  end if;
+  select timezone into v_tz from public.invite_campaign where id = 1;
+  v_tz := coalesce(v_tz, 'America/Toronto');
+  return coalesce((select jsonb_agg(jsonb_build_object(
+      'id', s.id,
+      'today_limit', private.invite_sender_limit(s, (now() at time zone v_tz)::date),
+      'today_sent', private.invite_sender_sent(s.id, v_tz),
+      'week_sent', (select count(*) from public.invites i where i.sender_id = s.id and i.sent_at > now() - interval '7 days'),
+      'week_bounced', (select count(*) from public.invites i where i.sender_id = s.id and i.status = 'bounced' and i.sent_at > now() - interval '7 days'),
+      'total_sent', (select count(*) from public.invites i where i.sender_id = s.id and i.sent_at is not null),
+      'lists', (select coalesce(jsonb_agg(c.kind order by c.id), '[]'::jsonb) from public.invite_campaign c where c.sender_id = s.id)))
+    from public.invite_senders s), '[]'::jsonb);
+end;
+$$;
+revoke all on function public.invite_sender_stats() from public, anon;
+grant execute on function public.invite_sender_stats() to authenticated;
+
 -- How sending is going (for the admin page)
 drop function if exists public.invite_stats();
 create or replace function public.invite_stats(p_kind text default 'creator')
@@ -1585,7 +1679,9 @@ begin
     'week_sent', (select count(*) from public.invites where kind = v_kind and sent_at > now() - interval '7 days'),
     'week_bounced', (select count(*) from public.invites where kind = v_kind and status = 'bounced' and sent_at > now() - interval '7 days'),
     'week_complaints', (select count(*) from public.invites where kind = v_kind and complained_at > now() - interval '7 days'),
-    'local_now', to_char(now() at time zone c.timezone, 'YYYY-MM-DD"T"HH24:MI')
+    'local_now', to_char(now() at time zone c.timezone, 'YYYY-MM-DD"T"HH24:MI'),
+    'sender', (select jsonb_build_object('email', s.email, 'limit', private.invite_sender_limit(s, v_today), 'sent', private.invite_sender_sent(s.id, c.timezone), 'active', s.active)
+               from public.invite_senders s where s.id = c.sender_id)
   );
 end;
 $$;
@@ -1705,10 +1801,24 @@ declare
   v_req    bigint;
   v_secret text := private.setting('notify_secret');
   v_done_msg text;
+  s        public.invite_senders;
+  v_sender jsonb := null;
+  v_left   int := 2147483647;  -- what the sending address has left today
+  v_target int;
+  v_frac   numeric;
 begin
   select * into c from public.invite_campaign where id = p_id;
   if not found or not c.active then
     return 0;  -- paused, done, or a check paused sending
+  end if;
+  if c.sender_id is not null then
+    select * into s from public.invite_senders where id = c.sender_id;
+    if found and not s.active then
+      update public.invite_campaign set active = false,
+        paused_reason = format('Paused: the sender %s is turned off. Turn it on in Senders, or choose another address, then start again.', s.email)
+      where id = p_id;
+      return 0;
+    end if;
   end if;
   v_kind := c.kind;
   v_done_msg := case v_kind
@@ -1753,6 +1863,13 @@ begin
   if v_done >= v_limit then
     return 0;
   end if;
+  if s.id is not null then
+    v_left := private.invite_sender_limit(s, v_local::date) - private.invite_sender_sent(s.id, c.timezone);
+    if v_left <= 0 then
+      return 0;  -- this address has sent its most for today (both lists together)
+    end if;
+    v_sender := jsonb_build_object('from_name', s.from_name, 'email', s.email, 'reply_to', s.reply_to);
+  end if;
 
   -- People who joined or unsubscribed since they were added
   update public.invites i set status = 'joined'
@@ -1767,16 +1884,24 @@ begin
     return 0;
   end if;
 
-  -- No spreading: send everything left of today's limit right now, back to back,
-  -- in requests of up to 100 (the most Resend takes in one batch)
+  -- 'now': send everything left of today's limit right away, back to back, in requests of up
+  -- to 100 (the most Resend takes in one batch). 'spread': only what is due by this minute,
+  -- so the day's invites go out evenly between the start and end hour.
+  if c.pace = 'spread' then
+    v_frac := least(1, (extract(epoch from (v_local - (v_local::date + make_interval(hours => c.start_hour)))) / 60 + 1)
+                       / ((c.end_hour - c.start_hour) * 60));
+    v_target := ceil((v_done + least(v_limit - v_done, v_left)) * v_frac);
+  else
+    v_target := v_limit;
+  end if;
   loop
-    v_batch := least(100, v_limit - v_done);
+    v_batch := least(100, v_target - v_done, v_limit - v_done, v_left);
     exit when v_batch <= 0;
 
     with picked as (
       select id from public.invites where kind = v_kind and status = 'new' order by created_at limit v_batch for update skip locked
     ), claimed as (
-      update public.invites i set status = 'sending', error = '', claimed_at = now()
+      update public.invites i set status = 'sending', error = '', claimed_at = now(), sender_id = s.id
       from picked where i.id = picked.id
       returning i.id, i.email, i.first_name, i.handle, i.platform, i.niche, i.city, i.source, i.token, i.kind, i.company, i.website
     )
@@ -1786,14 +1911,18 @@ begin
 
     v_req := net.http_post(
       url     := v_url,
-      body    := jsonb_build_object('action', 'deliver', 'kind', v_kind, 'invites', v_rows, 'template', c.template),
+      body    := jsonb_build_object('action', 'deliver', 'kind', v_kind, 'invites', v_rows, 'template', c.template, 'sender', v_sender),
       headers := jsonb_build_object('Content-Type', 'application/json', 'x-notify-secret', v_secret),
       timeout_milliseconds := 55000
     );
     update public.invites set request_id = v_req where id in (select (x ->> 'id')::uuid from jsonb_array_elements(v_rows) x);
     v_sent_now := v_sent_now + jsonb_array_length(v_rows);
     v_done := v_done + jsonb_array_length(v_rows);
+    v_left := v_left - jsonb_array_length(v_rows);
   end loop;
+  if v_sent_now > 0 and s.id is not null and s.started_on is null then
+    update public.invite_senders set started_on = v_local::date where id = s.id;
+  end if;
 
   if v_sent_now = 0 and not exists (select 1 from public.invites where kind = v_kind and status in ('new', 'sending')) then
     update public.invite_campaign set active = false, paused_reason = v_done_msg where id = p_id;
@@ -1894,7 +2023,8 @@ begin
   end if;
   return jsonb_build_object('ok', true, 'url', v_url, 'request_id', net.http_post(
     url     := v_url,
-    body    := jsonb_build_object('action', 'ping'),
+    body    := jsonb_build_object('action', 'ping', 'senders',
+      (select coalesce(jsonb_agg(s.email order by s.created_at), '[]'::jsonb) from public.invite_senders s where s.active)),
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-notify-secret', v_secret),
     timeout_milliseconds := 20000
   ));
