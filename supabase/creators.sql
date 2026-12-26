@@ -1556,6 +1556,11 @@ drop trigger if exists invite_senders_before_write on public.invite_senders;
 create trigger invite_senders_before_write before insert or update on public.invite_senders
   for each row execute function private.invite_senders_before_write();
 
+-- Which Resend account sends for this address: 1 = RESEND_API_KEY, 2 = RESEND_API_KEY_2 (both set in Vercel)
+alter table public.invite_senders add column if not exists account int not null default 1;
+alter table public.invite_senders drop constraint if exists invite_senders_account_check;
+alter table public.invite_senders add constraint invite_senders_account_check check (account in (1, 2));
+
 -- Which address each list sends from, and how fast
 alter table public.invite_campaign add column if not exists sender_id uuid references public.invite_senders (id) on delete set null;
 do $$
@@ -1868,7 +1873,7 @@ begin
     if v_left <= 0 then
       return 0;  -- this address has sent its most for today (both lists together)
     end if;
-    v_sender := jsonb_build_object('from_name', s.from_name, 'email', s.email, 'reply_to', s.reply_to);
+    v_sender := jsonb_build_object('from_name', s.from_name, 'email', s.email, 'reply_to', s.reply_to, 'account', s.account);
   end if;
 
   -- People who joined or unsubscribed since they were added
@@ -2024,7 +2029,7 @@ begin
   return jsonb_build_object('ok', true, 'url', v_url, 'request_id', net.http_post(
     url     := v_url,
     body    := jsonb_build_object('action', 'ping', 'senders',
-      (select coalesce(jsonb_agg(s.email order by s.created_at), '[]'::jsonb) from public.invite_senders s where s.active)),
+      (select coalesce(jsonb_agg(jsonb_build_object('email', s.email, 'account', s.account) order by s.created_at), '[]'::jsonb) from public.invite_senders s where s.active)),
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-notify-secret', v_secret),
     timeout_milliseconds := 20000
   ));

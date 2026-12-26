@@ -417,7 +417,18 @@ You can join in 2 minutes: {join_link}`];
       state.sendersMissing = !!list.error;
       state.senders = list.error ? [] : list.data || [];
       state.senderStats = st.error ? [] : st.data || [];
+      // Which Resend accounts have a key in Vercel (the website says yes/no, never the key)
+      if (!state.resendAccounts) {
+        inviteApi({ action: 'accounts' })
+          .then((r) => {
+            state.resendAccounts = r.accounts;
+            if (route.view === 'senders') render();
+          })
+          .catch(() => {});
+      }
     }
+    const acctOf = (x) => (Number(x && x.account) === 2 ? 2 : 1);
+    const acctReady = (n) => !state.resendAccounts || !!state.resendAccounts[n];
     // Claude connector links (keys). Missing until the latest creators.sql has run.
     async function loadKeys() {
       const r = await sb.rpc('lead_keys');
@@ -889,6 +900,9 @@ When done, tell me how many you added to each list, and show the list_summary.`;
         return `
           <div class="toolbar"><button type="button" class="a-btn a-btn--accent" data-sender-edit="">${icon('i-plus')}Add a sender</button>
             <span class="offer-note">${state.senders.length ? `Together they can send up to <b>${total}</b> a day right now.` : 'Add an address on a domain you’ve verified in Resend, for example hello@mavan-partners.com.'}</span></div>
+          ${state.resendAccounts ? `<div class="acct-strip">${[1, 2]
+            .map((n) => `<span class="${state.resendAccounts[n] ? 'is-ok' : 'is-off'}">${icon(state.resendAccounts[n] ? 'i-check' : 'i-x-circle')}Resend account ${n}: ${state.resendAccounts[n] ? 'connected' : 'not set up'}</span>`)
+            .join('')}</div>` : ''}
           ${state.senders.length ? `<div class="sender-list">${state.senders
             .map((x) => {
               const t = stat(x.id);
@@ -897,6 +911,7 @@ When done, tell me how many you added to each list, and show the list_summary.`;
                 <div class="sender-head"><div><b>${esc(x.from_name)}</b><span>${esc(x.email)}</span></div>
                   ${x.active ? '<span class="a-pill a-pill--ok">On</span>' : '<span class="a-pill">Off</span>'}</div>
                 <dl class="cv-list">
+                  <div class="cv-row"><dt>Resend account</dt><dd>Account ${acctOf(x)}<small>${acctReady(acctOf(x)) ? `Key: ${acctOf(x) === 2 ? 'RESEND_API_KEY_2' : 'RESEND_API_KEY'} in Vercel` : `<span class="is-bad">Not set up: add ${acctOf(x) === 2 ? 'RESEND_API_KEY_2' : 'RESEND_API_KEY'} in Vercel</span>`}</small></dd></div>
                   <div class="cv-row"><dt>Replies go to</dt><dd>${esc(x.reply_to || 'hello@mavan.app (default)')}</dd></div>
                   <div class="cv-row"><dt>Today</dt><dd><b>${t.today_sent ?? 0}</b> of ${t.today_limit ?? x.daily_limit} sent<small>${x.warmup && (t.today_limit ?? x.daily_limit) < x.daily_limit ? `Warming up: rises by 10 a day until ${x.daily_limit}` : `Most per day: ${x.daily_limit}, both lists together`}</small></dd></div>
                   <div class="cv-row"><dt>Last 7 days</dt><dd>${t.week_sent ?? 0} sent${t.week_bounced ? ` · <span class="is-bad">${t.week_bounced} bounced</span>` : ''}<small>${t.total_sent ?? 0} sent in total</small></dd></div>
@@ -917,6 +932,13 @@ When done, tell me how many you added to each list, and show the list_summary.`;
               <li><b>At your domain provider</b>, also add DMARC: name <code>_dmarc</code>, type TXT, value <code>v=DMARC1; p=none;</code></li>
               <li><b>Here</b>, press <i>Add a sender</i>, use an address on that domain, keep warm-up on, and press <i>Send me a test</i>.</li>
               <li><b>On Creator invites or Brand invites</b>, choose it under <i>Send from</i>, then press <i>Check sending setup</i>.</li>
+            </ol>
+            <h3 class="sender-sub">Using a second Resend account</h3>
+            <ol class="tips sender-steps">
+              <li>In the second Resend account, add and verify the domain (as above), then go to <b>API Keys › Create API key</b> with <i>Sending access</i>.</li>
+              <li>In <b>Vercel › your project › Settings › Environment Variables</b>, add it as <code>RESEND_API_KEY_2</code>, then redeploy (Deployments › ⋯ › Redeploy). The key never goes in this page, so it can’t leak from the admin.</li>
+              <li>In that Resend account, go to <b>Webhooks › Add</b>: <code>https://www.mavan.app/api/resend-webhook</code> with <i>email.bounced</i> and <i>email.complained</i>. Copy its signing secret into Vercel as <code>RESEND_WEBHOOK_SECRET_2</code>, so bounces from it are caught too.</li>
+              <li>Here, edit the sender and set <b>Resend account</b> to <i>Account 2</i>. The status above turns to “connected”.</li>
             </ol>
             <p class="offer-note">Resend’s free plan allows <b>one domain</b> and <b>100 emails a day</b> in total. To send from a second domain or more than 100 a day, upgrade Resend (Pro). The same Resend key sends from every verified domain, so nothing changes on the website. A brand-new domain should warm up: start at 20 a day and rise slowly, or invites land in spam.</p>
           </section>`;
@@ -2108,6 +2130,9 @@ ${autoCard(ready, queued)}
             <div class="field"><label for="sd-n">From name</label><input id="sd-n" name="from_name" maxlength="60" required value="${esc(x ? x.from_name : 'Mavan Creator Partnerships')}"><small class="hint">What people see in their inbox</small></div>
             <div class="field"><label for="sd-e">Email address</label><input id="sd-e" name="email" type="email" maxlength="120" required value="${esc(x ? x.email : '')}" placeholder="hello@mavan-partners.com"></div>
             <div class="field"><label for="sd-r">Replies go to <span class="opt">(optional)</span></label><input id="sd-r" name="reply_to" type="email" maxlength="120" value="${esc(x ? x.reply_to : 'hello@mavan.app')}" placeholder="hello@mavan.app"><small class="hint">An inbox you read. Empty: hello@mavan.app</small></div>
+            <div class="field"><label for="sd-a">Resend account</label><select id="sd-a" name="account">
+              ${[1, 2].map((n) => `<option value="${n}"${acctOf(x) === n ? ' selected' : ''}>Account ${n} (${n === 2 ? 'RESEND_API_KEY_2' : 'RESEND_API_KEY'})${state.resendAccounts && !state.resendAccounts[n] ? ' · not set up yet' : ''}</option>`).join('')}
+            </select><small class="hint">The Resend account where this domain is verified</small></div>
             <div class="field"><label for="sd-l">Most per day</label><input id="sd-l" name="daily_limit" type="number" min="1" max="500" required value="${esc(x ? x.daily_limit : 100)}" inputmode="numeric"><small class="hint">From this address, both lists together</small></div>
           </div>
           <label class="a-check"><input type="checkbox" name="warmup" ${!x || x.warmup ? 'checked' : ''}><span>Warm up slowly: 20 on the first day, then 10 more each day until the limit (keep this on for a new domain)</span></label>`,
@@ -2123,6 +2148,7 @@ ${autoCard(ready, queued)}
             reply_to: reply,
             daily_limit: Math.min(500, Math.max(1, Math.round(Number(d.daily_limit) || 100))),
             warmup: !!d.warmup,
+            account: Number(d.account) === 2 ? 2 : 1,
           };
           if (!row.from_name) throw new Error('Enter the name people will see.');
           const { error } = x ? await sb.from('invite_senders').update(row).eq('id', x.id) : await sb.from('invite_senders').insert({ ...row, active: true });
