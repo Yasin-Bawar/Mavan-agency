@@ -2416,3 +2416,203 @@ $$;
 -- 7. Live chat. Answer chats in admin > Chat. For the alarm on your Windows PC, open
 --    admin > Chat, download the alarm app and copy the alarm key shown there.
 -- =====================================================================
+
+-- =====================================================================
+-- Claude connector (MCP at /api/mcp): lets an AI assistant such as Claude Duet add the
+-- creators and brands it finds to the invite lists, using a key made in the admin.
+-- Only a hash of each key is stored; the key itself is shown once, when it's made.
+-- =====================================================================
+create table if not exists private.lead_api_keys (
+  id           uuid primary key default gen_random_uuid(),
+  name         text not null default 'Claude' check (char_length(name) between 1 and 60),
+  key_hash     text not null unique,
+  hint         text not null default '',
+  created_at   timestamptz not null default now(),
+  last_used_at timestamptz,
+  leads_added  int not null default 0,
+  revoked_at   timestamptz
+);
+revoke all on private.lead_api_keys from public;
+alter table public.invites add column if not exists added_key uuid;  -- the connector key that added it (null = imported by hand)
+
+create or replace function public.lead_keys()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can see this';
+  end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', k.id, 'name', k.name, 'hint', k.hint, 'created_at', k.created_at,
+      'last_used_at', k.last_used_at, 'leads_added', k.leads_added, 'revoked', k.revoked_at is not null) order by k.created_at desc)
+    from private.lead_api_keys k), '[]'::jsonb);
+end;
+$$;
+
+create or replace function public.lead_key_create(p_name text default 'Claude Duet')
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_key text;
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can do this';
+  end if;
+  if (select count(*) from private.lead_api_keys where revoked_at is null) >= 10 then
+    raise exception 'You already have 10 connector links. Turn one off first.';
+  end if;
+  v_key := 'mvl_' || replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+  insert into private.lead_api_keys (name, key_hash, hint)
+  values (left(coalesce(nullif(btrim(p_name), ''), 'Claude Duet'), 60), encode(sha256(convert_to(v_key, 'UTF8')), 'hex'), right(v_key, 4));
+  return v_key;
+end;
+$$;
+
+create or replace function public.lead_key_revoke(p_id uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Only the Mavan team can do this';
+  end if;
+  update private.lead_api_keys set revoked_at = coalesce(revoked_at, now()) where id = p_id;
+end;
+$$;
+
+-- What the connector can do. Called by the website with the public key; the connector key is the password.
+create or replace function public.lead_api(p_key text, p_action text, p_args jsonb default '{}'::jsonb)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  k        private.lead_api_keys;
+  v_list   text;
+  v_source text;
+  v_note   text;
+  v_today  int;
+  v_rows   jsonb := '[]'::jsonb;
+  v_bad    jsonb := '[]'::jsonb;
+  v_seen   text[] := '{}';
+  l        jsonb;
+  v_email  text;
+  v_handle text;
+  v_added  int := 0;
+  v_ready  int := 0;
+  v_dupes  jsonb := '[]'::jsonb;
+  r        record;
+begin
+  select * into k from private.lead_api_keys
+  where key_hash = encode(sha256(convert_to(coalesce(p_key, ''), 'UTF8')), 'hex') and revoked_at is null;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'This connector link is wrong or was turned off. Make a new one in the Mavan admin (Claude connector).');
+  end if;
+  update private.lead_api_keys set last_used_at = now() where id = k.id;
+  p_args := coalesce(p_args, '{}'::jsonb);
+
+  if p_action = 'summary' then
+    return jsonb_build_object('ok', true, 'lists', (
+      select jsonb_object_agg(c.kind, jsonb_build_object(
+        'waiting_to_send', (select count(*) from public.invites i where i.kind = c.kind and i.status = 'new'),
+        'sent', (select count(*) from public.invites i where i.kind = c.kind and i.status = 'sent'),
+        'joined', (select count(*) from public.invites i where i.kind = c.kind and i.status = 'joined'),
+        'unsubscribed_or_bounced', (select count(*) from public.invites i where i.kind = c.kind and i.status in ('unsubscribed', 'bounced')),
+        'failed', (select count(*) from public.invites i where i.kind = c.kind and i.status = 'failed'),
+        'sending_on', c.active,
+        'daily_limit', c.daily_limit))
+      from public.invite_campaign c),
+      'added_by_this_link_today', (select count(*) from public.invites where added_key = k.id and created_at > now() - interval '1 day'));
+  end if;
+
+  if p_action = 'check' then
+    if jsonb_typeof(p_args -> 'emails') <> 'array' then
+      return jsonb_build_object('ok', false, 'error', 'Send "emails" as a list of email addresses.');
+    end if;
+    return jsonb_build_object('ok', true, 'results', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'email', e.email,
+        'on_list', i.id is not null,
+        'list', i.kind,
+        'status', i.status,
+        'has_creator_account', exists (select 1 from public.creators c where lower(c.email) = e.email),
+        'is_brand_contact', exists (select 1 from public.brands b where lower(b.contact_email) = e.email),
+        'opted_out', exists (select 1 from public.email_optouts o where o.email = e.email)))
+      from (select distinct lower(btrim(x)) as email from jsonb_array_elements_text(p_args -> 'emails') with ordinality t(x, n) where n <= 500) e
+      left join public.invites i on i.email = e.email), '[]'::jsonb));
+  end if;
+
+  if p_action <> 'add' then
+    return jsonb_build_object('ok', false, 'error', 'Unknown action.');
+  end if;
+
+  v_list := p_args ->> 'list';
+  v_source := p_args ->> 'source';
+  v_note := left(btrim(coalesce(p_args ->> 'note', '')), 260);
+  if coalesce(v_list, '') not in ('creator', 'brand') then
+    return jsonb_build_object('ok', false, 'error', 'Set "list" to "creator" or "brand".');
+  end if;
+  if coalesce(v_source, '') not in ('profile', 'website', 'shared') then
+    return jsonb_build_object('ok', false, 'error', 'Set "source" to where the emails were found: "profile" (public social media bio), "website" (the business''s own website) or "shared" (they gave it to us). Never add bought or guessed emails.');
+  end if;
+  if jsonb_typeof(p_args -> 'leads') <> 'array' or jsonb_array_length(p_args -> 'leads') = 0 then
+    return jsonb_build_object('ok', false, 'error', 'Send "leads" as a list, each with at least an "email".');
+  end if;
+  if jsonb_array_length(p_args -> 'leads') > 200 then
+    return jsonb_build_object('ok', false, 'error', 'Send up to 200 leads at a time.');
+  end if;
+  select count(*) into v_today from public.invites where added_key = k.id and created_at > now() - interval '1 day';
+  if v_today + jsonb_array_length(p_args -> 'leads') > 1000 then
+    return jsonb_build_object('ok', false, 'error', format('This link has added %s leads in the last 24 hours; the most is 1,000 a day. Try again tomorrow.', v_today));
+  end if;
+
+  for l in select value from jsonb_array_elements(p_args -> 'leads') loop
+    v_email := lower(btrim(coalesce(case when jsonb_typeof(l) = 'object' then l ->> 'email' else l #>> '{}' end, '')));
+    if v_email !~ '^[^[:space:]@<>",;]+@[^[:space:]@<>",;]+\.[^[:space:]@<>",;]{2,}$' or char_length(v_email) > 200 then
+      v_bad := v_bad || to_jsonb(coalesce(nullif(v_email, ''), '(no email)'));
+      continue;
+    end if;
+    if v_email = any (v_seen) then continue; end if;
+    v_seen := v_seen || v_email;
+    if jsonb_typeof(l) <> 'object' then l := '{}'::jsonb; end if;
+    v_handle := left(btrim(coalesce(l ->> 'handle', '')), 120);
+    if v_handle <> '' and v_handle !~* '^https?:' and left(v_handle, 1) <> '@' and v_handle !~ '\s' then
+      v_handle := '@' || v_handle;
+    end if;
+    v_rows := v_rows || jsonb_build_object(
+      'email', v_email,
+      'first_name', left(btrim(coalesce(l ->> 'first_name', l ->> 'name', '')), 80),
+      'handle', v_handle,
+      'platform', left(btrim(coalesce(l ->> 'platform', '')), 40),
+      'niche', left(btrim(coalesce(l ->> 'niche', l ->> 'industry', '')), 80),
+      'city', left(btrim(coalesce(l ->> 'city', '')), 80),
+      'company', left(btrim(coalesce(l ->> 'company', '')), 120),
+      'website', left(btrim(coalesce(l ->> 'website', '')), 300));
+  end loop;
+
+  -- Already on a list (either one): left as they are
+  select coalesce(jsonb_agg(jsonb_build_object('email', i.email, 'list', i.kind, 'status', i.status)), '[]'::jsonb) into v_dupes
+  from public.invites i where i.email in (select x ->> 'email' from jsonb_array_elements(v_rows) x);
+
+  for r in
+    insert into public.invites (email, first_name, handle, platform, niche, city, company, website, kind, source, source_note, added_key)
+    select x ->> 'email', x ->> 'first_name', x ->> 'handle', x ->> 'platform', x ->> 'niche', x ->> 'city', x ->> 'company', x ->> 'website',
+           v_list, v_source, left('Added by ' || k.name || case when v_note <> '' then ': ' || v_note else '' end, 300), k.id
+    from jsonb_array_elements(v_rows) x
+    on conflict (email) do nothing
+    returning status
+  loop
+    v_added := v_added + 1;
+    if r.status = 'new' then v_ready := v_ready + 1; end if;
+  end loop;
+  update private.lead_api_keys set leads_added = leads_added + v_added where id = k.id;
+
+  return jsonb_build_object('ok', true, 'list', v_list,
+    'added', v_added,
+    'ready_to_send', v_ready,
+    'skipped_already_joined_or_unsubscribed', v_added - v_ready,
+    'skipped_already_on_a_list', v_dupes,
+    'skipped_invalid_email', v_bad,
+    'sending_on', (select active from public.invite_campaign where kind = v_list));
+end;
+$$;
+revoke all on function public.lead_api(text, text, jsonb) from public;
+grant execute on function public.lead_api(text, text, jsonb) to anon, authenticated;
+revoke all on function public.lead_keys() from public, anon;
+revoke all on function public.lead_key_create(text) from public, anon;
+revoke all on function public.lead_key_revoke(uuid) from public, anon;
+grant execute on function public.lead_keys() to authenticated;
+grant execute on function public.lead_key_create(text) to authenticated;
+grant execute on function public.lead_key_revoke(uuid) to authenticated;

@@ -1403,6 +1403,7 @@ const appPage = ({ kind }) => {
         ['invites', 'i-mail', 'Creator invites', false],
         ['brandinvites', 'i-briefcase', 'Brand invites', false],
         ['senders', 'i-gear', 'Senders', false],
+        ['connect', 'i-link', 'Claude connector', false],
         ['chat', 'i-chat', 'Chat', true],
       ]
     : isBrand

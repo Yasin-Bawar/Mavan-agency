@@ -32,6 +32,7 @@
     invites: ['Creator invites', 'Import your list and Mavan emails each creator a personal invite to join.'],
     brandinvites: ['Brand invites', 'Import your list of businesses and Mavan emails each one a personal pitch for creator campaigns.'],
     senders: ['Senders', 'The email addresses invites go out from. Choose one for each list on the invite pages.'],
+    connect: ['Claude connector', 'Let Claude (for example Claude Duet) add the creators and brands it finds to your invite lists.'],
     chat: ['Chat', 'Live chats from the website. New messages show up here straight away.'],
   };
   const CHAT_TOPICS = { websites: 'Websites & software', brand: 'Brand', creator: 'Creator', other: 'Other' };
@@ -417,6 +418,15 @@ You can join in 2 minutes: {join_link}`];
       state.senders = list.error ? [] : list.data || [];
       state.senderStats = st.error ? [] : st.data || [];
     }
+    // Claude connector links (keys). Missing until the latest creators.sql has run.
+    async function loadKeys() {
+      const r = await sb.rpc('lead_keys');
+      state.keysMissing = !!r.error;
+      state.leadKeys = r.error ? [] : r.data || [];
+    }
+    const DUET_PROMPT = `Every weekday morning, find 20 new Canadian content creators (TikTok, Instagram, YouTube; food, beauty, fitness, lifestyle, local businesses) with 2,000 to 200,000 followers who list a business email in their public bio, and 20 local businesses in Hamilton and the GTA (restaurants, cafés, salons, gyms, shops) that list an email on their own website.
+Before adding, use check_emails to skip anyone already on a list. Then add them with add_leads: creators to the "creator" list with source "profile", businesses to the "brand" list with source "website". Fill in first name, handle, platform, niche and city for creators, and company, website, industry and city for brands. Never guess or build an email address: only add emails that are published.
+When done, tell me how many you added to each list, and show the list_summary.`;
     const senderById = (id) => (state.senders || []).find((x) => x.id === id) || null;
     const senderLine = (x) => `${x.from_name} <${x.email}>`;
 
@@ -840,6 +850,32 @@ You can join in 2 minutes: {join_link}`];
                 </tr>`;
               })
               .join('')}</tbody></table></div>` : empty('i-users', 'No creators here yet', 'New sign-ups appear here, and you get an email for each one.')}
+          </section>`;
+      },
+
+      connect() {
+        if (state.keysMissing) return empty('i-link', 'Run the latest database update first', 'Open Supabase › SQL Editor, paste all of supabase/creators.sql and press Run. Then reload this page.');
+        if (!state.leadKeys) return '<p class="offer-note">Loading…</p>';
+        return `
+          <div class="toolbar"><button type="button" class="a-btn a-btn--accent" data-key-new>${icon('i-plus')}Make a connector link</button>
+            <span class="offer-note">Claude can then add leads, check emails and see your lists. It can’t send emails, see your settings or delete anything.</span></div>
+          <section class="card"><div class="card-head"><h2>Your connector links</h2></div>
+            ${state.leadKeys.length ? `<div class="table-wrap"><table class="table table--cards"><thead><tr><th>Name</th><th>Made</th><th>Last used</th><th class="num">Leads added</th><th></th></tr></thead><tbody>${state.leadKeys
+              .map((k) => `<tr><td><b>${esc(k.name)}</b><small>Link ends in …${esc(k.hint)}</small></td><td>${esc(fmtDate(k.created_at))}</td><td>${k.last_used_at ? esc(ago(k.last_used_at)) : '<small>Not yet</small>'}</td><td class="num">${esc(k.leads_added)}</td>
+                <td class="row-actions">${k.revoked ? '<span class="a-pill">Turned off</span>' : `<button type="button" class="a-btn a-btn--ghost a-btn--sm" data-key-revoke="${esc(k.id)}">Turn off</button>`}</td></tr>`)
+              .join('')}</tbody></table></div>` : empty('i-link', 'No connector links yet', 'Make one, then paste it into Claude as a custom connector.')}
+          </section>
+          <section class="card"><div class="card-head"><h2>Connect it to Claude</h2></div>
+            <ol class="tips sender-steps">
+              <li>Press <b>Make a connector link</b> and copy the link. It’s shown only once, so keep it private, like a password.</li>
+              <li>In Claude, open <b>Settings › Connectors › Add custom connector</b>. Name it <i>Mavan leads</i>, paste the link as the URL, leave the advanced settings empty and press <b>Add</b>.</li>
+              <li>In Claude Duet, make sure the <i>Mavan leads</i> connector is on, then give it the instructions below, or ask it any time: “add these creators to Mavan”.</li>
+              <li>New leads appear on <a href="#invites">Creator invites</a> and <a href="#brandinvites">Brand invites</a>, marked “Added by …”. They’re emailed when sending is on for that list.</li>
+            </ol>
+            <p class="offer-note">If a link ever leaks, press <b>Turn off</b> and make a new one.</p>
+          </section>
+          <section class="card"><div class="card-head"><h2>Instructions for Claude Duet</h2><button type="button" class="link" data-copy-prompt>Copy</button></div>
+            <pre class="duet-prompt">${esc(DUET_PROMPT)}</pre>
           </section>`;
       },
 
@@ -1460,6 +1496,13 @@ ${autoCard(ready, queued)}
       } else {
         if (!views[view]) route.view = 'overview';
         if (route.view === 'invites' || route.view === 'brandinvites') setInviteKind(route.view === 'brandinvites' ? 'brand' : 'creator');
+        if (route.view === 'connect' && !state.leadKeys && !state.keysLoading) {
+          state.keysLoading = true;
+          loadKeys().finally(() => {
+            state.keysLoading = false;
+            if (route.view === 'connect') render();
+          });
+        }
         [title, subtitle] = VIEWS[route.view];
         html = views[route.view]();
         nav = route.view;
@@ -2016,6 +2059,44 @@ ${autoCard(ready, queued)}
       return true;
     }
 
+    async function newKey() {
+      let made = '';
+      const ok = await modal({
+        title: 'Make a connector link',
+        sub: 'Give it a name so you know where it’s used.',
+        submit: 'Make link',
+        body: `<div class="field"><label for="key-name">Name</label><input id="key-name" name="name" maxlength="60" value="Claude Duet" required></div>`,
+        onSubmit: async (_f, d) => {
+          const { data, error } = await sb.rpc('lead_key_create', { p_name: String(d.name || '').trim() || 'Claude Duet' });
+          if (error) throw error;
+          made = data;
+        },
+      });
+      if (!ok || !made) return;
+      const link = `${location.origin}/api/mcp?key=${made}`;
+      await loadKeys();
+      render();
+      const shown = modal({
+        title: 'Your connector link',
+        sub: 'Copy it now: it won’t be shown again. Anyone with it can add leads, so keep it private.',
+        submit: 'Done',
+        body: `<div class="field"><label for="key-link">Link</label><input id="key-link" readonly value="${esc(link)}" onfocus="this.select()"></div>
+          <button type="button" class="a-btn a-btn--dark a-btn--sm" data-copy-key="${esc(link)}">${icon('i-link')}Copy link</button>
+          <p class="offer-note">In Claude: Settings › Connectors › Add custom connector › paste this as the URL.</p>`,
+        onSubmit: async () => {},
+      });
+      // The pop-up sits outside the page's click handling, so its copy button gets its own
+      const btn = $('#modal [data-copy-key]');
+      if (btn) {
+        btn.addEventListener('click', async () => {
+          const ok = await navigator.clipboard.writeText(link).then(() => true).catch(() => false);
+          if (!ok) $('#key-link').select();
+          btn.textContent = ok ? 'Copied ✓' : 'Select the link above and copy it';
+        });
+      }
+      await shown;
+    }
+
     async function editSender(id) {
       const x = id ? senderById(id) : null;
       const ok = await modal({
@@ -2178,6 +2259,28 @@ ${autoCard(ready, queued)}
       if ((el = t('[data-invite-email]'))) return previewInvite(el.closest('[data-invite]').dataset.invite);
       if (t('[data-campaign-start]')) return startSending();
       if ((el = t('[data-sender-edit]'))) return editSender(el.dataset.senderEdit);
+      if (t('[data-key-new]')) return newKey();
+      if (t('[data-copy-prompt]')) {
+        await navigator.clipboard.writeText(DUET_PROMPT).catch(() => null);
+        return toast('Instructions copied.');
+      }
+      if ((el = t('[data-key-revoke]'))) {
+        const id = el.dataset.keyRevoke;
+        const ok = await modal({
+          title: 'Turn off this connector link?',
+          sub: 'Claude can’t add leads with it any more. Leads it already added stay on your lists.',
+          submit: 'Turn off',
+          tone: 'dark',
+          onSubmit: async () => {
+            const { error } = await sb.rpc('lead_key_revoke', { p_id: id });
+            if (error) throw error;
+          },
+        });
+        if (!ok) return;
+        await loadKeys();
+        toast('Link turned off.');
+        return render();
+      }
       if ((el = t('[data-sender-toggle]'))) {
         const x = senderById(el.dataset.senderToggle);
         const { error } = await sb.from('invite_senders').update({ active: !x.active }).eq('id', x.id);

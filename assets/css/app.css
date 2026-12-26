@@ -892,3 +892,5 @@ a.a-stat:hover { border-color: rgba(255, 90, 31, 0.4); transform: translateY(-2p
 .sender-actions .link--danger { background: none; border: 0; padding: 6px 4px; color: #b42318; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
 .sender-actions .link--danger:hover { text-decoration: underline; }
 .auto-form .hint a { color: var(--accent-ink); font-weight: 600; }
+.duet-prompt { white-space: pre-wrap; margin: 0; padding: 14px 16px; border-radius: 12px; background: var(--app-soft, #f6f2ee); font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+#key-link { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
